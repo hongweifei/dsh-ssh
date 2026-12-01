@@ -5,7 +5,7 @@
 给 Claude Desktop、Cursor 等任何支持 MCP 的客户端使用。
 
 - **两种用法**：DSH 插件（Host 工具 + 侧边栏终端 + 设置页）与独立的 MCP stdio 服务端
-  （`mcp.js`），共用同一套会话、编码和工具实现。
+  （`mcp.js`），共用同一套会话、编码和工具实现；MCP 目录可以整体拷贝，配置与程序放在一起。
 - **零依赖**：不装任何 npm 包，只用 Node 内置模块 + 系统自带的 OpenSSH 客户端
   （`ssh` / `scp`）。Linux、macOS、Windows 10+ 都能跑。
 - **白名单**：只有 `config.hosts` 里声明过的别名能连，别的目的地一律拒绝。
@@ -82,19 +82,40 @@ Windows 中文主机的 `cmd.exe` 把 `dir`、`type` 这类输出按 **GBK（代
 `ssh_upload` / `ssh_download`。它和插件共用 `src/session.js`、`src/encoding.js`、
 `src/tools/*`，所以常驻会话、GBK 自动解码、超时重置、`fresh` 一次性连接的行为完全一致。
 
-### 启动
+### 绿色目录：配置和程序放在一起
 
-```bash
-# 直接跑
-node D:/Projects/dsh-ssh/mcp.js --config C:/Users/me/.dsh-ssh/config.json
+这个目录是可拷贝的：没有安装步骤、没有注册表、默认不往用户目录写配置。MCP 服务端默认读
+**和 `mcp.js` 同目录**的 `config.json`，所以把整个 `dsh-ssh/` 复制到任意位置、在里面放一份
+`config.json` 就能跑：
 
-# 或 npm link 之后用 bin
-dsh-ssh-mcp --config C:/Users/me/.dsh-ssh/config.json
+```
+dsh-ssh/
+├── mcp.js
+├── dsh-ssh-mcp.cmd      # Windows 启动器（客户端把 command 指向它即可）
+├── dsh-ssh-mcp          # Linux / macOS 启动器
+├── config.json          # 你的配置（已 .gitignore，不会进仓库）
+├── config.example.json  # 模板，复制成 config.json 再改
+└── src/...
 ```
 
-配置解析顺序：`--config <path>` → `$DSH_SSH_CONFIG` → `~/.dsh-ssh/config.json`。
+```bash
+# 在目录里直接跑
+node mcp.js
+
+# 或者从任何地方指向这个目录
+node D:/Tools/dsh-ssh/mcp.js
+
+# Windows 上也可以用启动器，客户端把 command 设成它
+D:\Tools\dsh-ssh\dsh-ssh-mcp.cmd
+```
+
+配置解析顺序：`--config <path>` → `$DSH_SSH_CONFIG` → **`mcp.js` 同目录的 `config.json`**。
 文件是 JSON，字段与插件的 `config` 相同；改文件后下一次调用自动生效（按 mtime 重读），
-不用重启 MCP 进程。
+不用重启 MCP 进程。整个 MCP 链路不依赖 `node_modules`，复制目录 + 一个 Node 就能运行。
+
+只有密码认证会在系统临时目录生成一个**一次性** `askpass` 脚本，进程退出时删除；如果连这个
+也不想落在系统临时目录，把 `askpassPath` 指向你自己的 helper（它仍需从 `DSH_SSH_SECRET`
+环境变量读口令）。
 
 ```json
 {
@@ -138,13 +159,18 @@ Claude Desktop（`claude_desktop_config.json`）与 Cursor（`.cursor/mcp.json`�
 {
   "mcpServers": {
     "dsh-ssh": {
-      "command": "node",
-      "args": ["D:/Projects/dsh-ssh/mcp.js", "--config", "C:/Users/me/.dsh-ssh/config.json"],
+      "command": "D:/Tools/dsh-ssh/dsh-ssh-mcp.cmd",
+      "args": [],
       "env": { "DSH_SSH_WIN_PASSWORD": "..." }
     }
   }
 }
 ```
+
+`command` 也可以写成 `node`、`args` 写 `["D:/Tools/dsh-ssh/mcp.js"]`，效果一样；
+Windows 上把 node 写成绝对路径更稳（客户端不一定继承 PATH）。配置就在 `mcp.js` 旁边，
+所以不需要 `--config`；要共用别处的配置再加 `"--config", "D:/shared/ssh-config.json"`。
+`env` 里放 `passwordEnv` 引用的变量。
 
 Windows 上把 `command` 换成 `node.exe` 的绝对路径更稳（客户端不一定继承 PATH）。
 `dsh-ssh-mcp` 进 PATH 后也可以把 `command` 直接写成它。

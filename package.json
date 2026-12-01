@@ -1,6 +1,6 @@
 {
   "name": "dsh-ssh",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "private": true,
   "description": "SSH tools for DeepSeek Harness and for any MCP client: run commands and transfer files on configured remote hosts through the system OpenSSH client.",
   "type": "module",
@@ -18,8 +18,11 @@
   "files": [
     "index.js",
     "mcp.js",
+    "dsh-ssh-mcp",
+    "dsh-ssh-mcp.cmd",
     "client.js",
     "src/**/*.js",
+    "config.example.json",
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",

@@ -1,0 +1,30 @@
+{
+  "hosts": [
+    {
+      "name": "prod",
+      "host": "example.com",
+      "port": 22,
+      "username": "deploy",
+      "description": "Linux 主机，密钥登录",
+      "os": "linux",
+      "auth": "key",
+      "identityFile": "~/.ssh/id_ed25519"
+    },
+    {
+      "name": "win",
+      "host": "203.0.113.10",
+      "port": 22,
+      "username": "administrator",
+      "description": "Windows 主机，cmd.exe",
+      "os": "windows",
+      "auth": "password",
+      "passwordEnv": "DSH_SSH_WIN_PASSWORD"
+    }
+  ],
+  "commandTimeoutMs": 60000,
+  "connectTimeoutSec": 15,
+  "maxOutputBytes": 65536,
+  "remoteEncoding": "auto",
+  "sessionMode": "auto",
+  "sessionIdleMs": 300000
+}

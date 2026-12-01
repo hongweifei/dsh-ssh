@@ -7,18 +7,25 @@
  * normalized by the same `normalizeConfig`, so both entry points behave
  * identically and there is no YAML parser to install.
  *
- * Resolution order: `--config <path>`, `$DSH_SSH_CONFIG`, then
- * `~/.dsh-ssh/config.json`. The file is re-read when its mtime changes, so
- * editing hosts does not require restarting the MCP server.
+ * The default file sits next to the program (`<folder with mcp.js>/config.json`),
+ * which keeps a copy of this folder self-contained: no install step, no registry,
+ * no config under the user profile. `--config <path>` and `$DSH_SSH_CONFIG` still
+ * win when a shared or out-of-tree file is wanted.
+ *
+ * The file is re-read when its mtime changes, so editing hosts does not require
+ * restarting the MCP server.
  */
 import { readFileSync, statSync } from 'node:fs'
-import { homedir } from 'node:os'
-import { isAbsolute, join, resolve } from 'node:path'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { normalizeConfig } from '../config.js'
+
+/** The folder this package lives in: config.json is looked up there. */
+export const PROGRAM_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 
 /** Where the server looks when nothing else is configured. */
 export function defaultConfigPath() {
-  return join(homedir(), '.dsh-ssh', 'config.json')
+  return join(PROGRAM_DIR, 'config.json')
 }
 
 /**
@@ -57,7 +64,11 @@ export function createConfigSource({ path, explicit, onLog = () => {} }) {
 
   const empty = () => {
     const { config, warnings } = normalizeConfig({})
-    return { config, warnings: [...warnings, `no config file at ${path}; add hosts there or pass --config`], path }
+    return {
+      config,
+      warnings: [...warnings, `no config file at ${path}; copy config.example.json to config.json there, or pass --config`],
+      path,
+    }
   }
 
   function read() {
