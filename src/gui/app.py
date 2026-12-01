@@ -18,10 +18,13 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import queue
 import shutil
+import socket
 import subprocess
 import sys
 import threading
+import urllib.request
 from pathlib import Path
 from typing import Any
 
@@ -145,6 +148,121 @@ def key_of(mapping: dict, label: str, allowed: list[str], fallback: str) -> str:
         if text == label:
             return key
     return label if label in allowed else fallback
+
+
+# --------------------------------------------------------------------------
+# HTTP service helpers
+# --------------------------------------------------------------------------
+TOKEN_ENV = "DSH_SSH_HTTP_TOKEN"
+SERVICE_RECORD = "serve.json"
+SERVICE_LOG = "serve.log"
+
+
+def service_paths(config_path: Path) -> tuple[Path, Path]:
+    """Where the running-service record and its log live."""
+    return config_path.parent / SERVICE_RECORD, config_path.parent / SERVICE_LOG
+
+
+def read_service_record(config_path: Path) -> dict | None:
+    record, _log = service_paths(config_path)
+    if not record.exists():
+        return None
+    try:
+        data = json.loads(record.read_text(encoding="utf-8-sig"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def pid_alive(pid: Any) -> bool:
+    """Whether a pid exists.
+
+    Windows is asked through Win32 (`OpenProcess` + `GetExitCodeProcess`)
+    because `os.kill(pid, 0)` is not a liveness check there: any signal value
+    other than the two console events terminates the process, and a probe must
+    never kill the server it is inspecting.
+    """
+    if not isinstance(pid, int) or pid <= 0:
+        return False
+    if sys.platform == "win32":
+        import ctypes
+        from ctypes import wintypes
+
+        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+        STILL_ACTIVE = 259
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        if not handle:
+            return False
+        try:
+            code = wintypes.DWORD()
+            if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                return False
+            return code.value == STILL_ACTIVE
+        finally:
+            kernel32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+        return True
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
+def probe_health(url: str, timeout: float = 1.2) -> dict:
+    """Ask the server's /healthz; returns {'ok': bool, ...}."""
+    base = url.rsplit("/mcp", 1)[0] if "/mcp" in url else url
+    try:
+        with urllib.request.urlopen(f"{base}/healthz", timeout=timeout) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+        return {"ok": True, "sessions": payload.get("sessions", 0)}
+    except Exception as error:  # noqa: BLE001 - any failure means "not healthy"
+        return {"ok": False, "reason": str(error)}
+
+
+def tail_text(path: Path, limit: int = 20000) -> str:
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+    return text[-limit:]
+
+
+# --------------------------------------------------------------------------
+# dialogs
+#
+# Every dialog goes through these three wrappers, so a scripted run can record
+# them instead of blocking on a modal window (see `DIALOG_SINK`).
+# --------------------------------------------------------------------------
+DIALOG_SINK = None
+
+
+def _record(kind: str, title: str, message: str, default: bool = False) -> bool:
+    if DIALOG_SINK is not None:
+        DIALOG_SINK.append({"kind": kind, "title": title, "message": str(message)})
+        return default
+    if kind == "error":
+        messagebox.showerror(title, message)
+    elif kind == "info":
+        messagebox.showinfo(title, message)
+    else:
+        return messagebox.askyesno(title, message)
+    return default
+
+
+def show_error(title: str, message: str) -> None:
+    _record("error", title, message)
+
+
+def show_info(title: str, message: str) -> None:
+    _record("info", title, message)
+
+
+def ask_yes(title: str, message: str) -> bool:
+    return _record("question", title, message, default=True)
 
 
 # --------------------------------------------------------------------------
@@ -452,8 +570,20 @@ class App(tk.Tk):
         ttk.Button(header, text="打开目录", command=self.open_folder).grid(row=0, column=2, padx=(6, 0))
         ttk.Button(header, text="换一个文件…", command=self.choose_file).grid(row=0, column=3, padx=(6, 0))
 
-        body = ttk.Frame(self, padding=(12, 4, 12, 4))
-        body.grid(row=1, column=0, sticky="nsew")
+        # Two pages: the hosts editor and the HTTP service console. Both live in
+        # the same window, because "edit hosts" and "run the server that uses
+        # them" are one job.
+        self.notebook = ttk.Notebook(self)
+        self.notebook.grid(row=1, column=0, sticky="nsew", padx=8, pady=(0, 4))
+
+        hosts_page = ttk.Frame(self.notebook, padding=(4, 6, 4, 0))
+        hosts_page.columnconfigure(0, weight=1)
+        hosts_page.rowconfigure(0, weight=1)
+        self.notebook.add(hosts_page, text="  主机  ")
+        self.notebook.bind("<<NotebookTabChanged>>", self.on_tab_changed)
+
+        body = ttk.Frame(hosts_page)
+        body.grid(row=0, column=0, sticky="nsew")
         # The list keeps a fixed width so its columns are never squeezed to
         # ellipses; the editor takes the remaining space.
         body.columnconfigure(0, weight=0, minsize=720)
@@ -501,8 +631,8 @@ class App(tk.Tk):
         )
         self.placeholder.grid(row=0, column=0, sticky="n")
 
-        settings = ttk.LabelFrame(self, text="全局设置", padding=10)
-        settings.grid(row=2, column=0, sticky="ew", padx=12, pady=4)
+        settings = ttk.LabelFrame(hosts_page, text="全局设置", padding=10)
+        settings.grid(row=1, column=0, sticky="ew", pady=(6, 0))
         for column in (1, 3, 5, 7):
             settings.columnconfigure(column, weight=1)
         self.timeout_var = tk.StringVar(value="60000")
@@ -523,7 +653,7 @@ class App(tk.Tk):
             variable.trace_add("write", lambda *_: self.mark_dirty())
 
         footer = ttk.Frame(self, padding=(12, 6, 12, 12))
-        footer.grid(row=3, column=0, sticky="ew")
+        footer.grid(row=2, column=0, sticky="ew")
         footer.columnconfigure(0, weight=1)
         ttk.Label(footer, textvariable=self.status, foreground="#666666").grid(row=0, column=0, sticky="w")
         ttk.Button(footer, text="重新载入", command=self.reload).grid(row=0, column=1, padx=(6, 0))
@@ -532,6 +662,407 @@ class App(tk.Tk):
         ttk.Button(footer, text="保存", command=self.on_save).grid(row=0, column=3, padx=(6, 0))
         self.bind("<Control-s>", lambda _event: self.on_save())
         self.protocol("WM_DELETE_WINDOW", self.on_close)
+        self._build_service_page()
+
+    # -- service page ----------------------------------------------------
+    def _build_service_page(self):
+        """The HTTP service console: start/stop, live status, endpoint, log."""
+        page = ttk.Frame(self.notebook, padding=(12, 10, 12, 6))
+        page.columnconfigure(0, weight=1)
+        page.rowconfigure(3, weight=1)
+        self.notebook.add(page, text="  服务  ")
+        self.service_page = page
+
+        status_box = ttk.LabelFrame(page, text="状态", padding=10)
+        status_box.grid(row=0, column=0, sticky="ew")
+        status_box.columnconfigure(1, weight=1)
+        self.service_dot = ttk.Label(status_box, text="●", foreground="#999999", font=("", 14))
+        self.service_dot.grid(row=0, column=0, sticky="w", padx=(0, 8))
+        self.service_state = tk.StringVar(value="未运行")
+        ttk.Label(status_box, textvariable=self.service_state, font=("", 10, "bold")).grid(
+            row=0, column=1, sticky="w",
+        )
+        self.service_detail = tk.StringVar(value="点「启动服务」开始；MCP 客户端通过下面的地址接入。")
+        ttk.Label(status_box, textvariable=self.service_detail, foreground="#666666").grid(
+            row=1, column=0, columnspan=2, sticky="w", pady=(4, 0),
+        )
+        self.endpoint_var = tk.StringVar(value="")
+        endpoint_row = ttk.Frame(status_box)
+        endpoint_row.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+        endpoint_row.columnconfigure(0, weight=1)
+        ttk.Entry(endpoint_row, textvariable=self.endpoint_var, state="readonly").grid(row=0, column=0, sticky="ew")
+        ttk.Button(endpoint_row, text="复制", width=6, command=self.copy_endpoint).grid(row=0, column=1, padx=(6, 0))
+        ttk.Button(endpoint_row, text="测试", width=6, command=self.test_endpoint).grid(row=0, column=2, padx=(6, 0))
+
+        options = ttk.LabelFrame(page, text="启动参数", padding=10)
+        options.grid(row=1, column=0, sticky="ew", pady=(8, 0))
+        options.columnconfigure(1, weight=1)
+        options.columnconfigure(3, weight=1)
+        self.svc_host_var = tk.StringVar(value="127.0.0.1")
+        self.svc_port_var = tk.StringVar(value="8765")
+        self.svc_token_var = tk.StringVar(value="")
+        # Off by default: persisting a token writes it to config.json in clear
+        # text, which must be a deliberate choice, not a side effect of clicking
+        # "start".
+        self.svc_remember_var = tk.BooleanVar(value=False)
+        ttk.Label(options, text="监听地址").grid(row=0, column=0, sticky="w")
+        ttk.Entry(options, textvariable=self.svc_host_var, width=16).grid(row=0, column=1, sticky="w", padx=(6, 16))
+        ttk.Label(options, text="端口").grid(row=0, column=2, sticky="w")
+        ttk.Entry(options, textvariable=self.svc_port_var, width=10).grid(row=0, column=3, sticky="w", padx=(6, 0))
+        ttk.Label(options, text="访问令牌").grid(row=1, column=0, sticky="w", pady=(8, 0))
+        self.svc_token_entry = ttk.Entry(options, textvariable=self.svc_token_var, show="*")
+        self.svc_token_entry.grid(row=1, column=1, columnspan=2, sticky="ew", padx=(6, 16), pady=(8, 0))
+        ttk.Checkbutton(
+            options, variable=self.svc_remember_var, text="记住令牌（只存本机 config.json，明文）",
+        ).grid(row=1, column=3, sticky="w", pady=(8, 0))
+        ttk.Label(
+            options,
+            text="留空表示不校验令牌；非本机监听时建议填写。令牌通过环境变量传给服务进程，不出现在命令行里。",
+            foreground="#888888", wraplength=760,
+        ).grid(row=2, column=0, columnspan=4, sticky="w", pady=(8, 0))
+
+        buttons = ttk.Frame(page)
+        buttons.grid(row=2, column=0, sticky="ew", pady=(10, 6))
+        self.start_button = ttk.Button(buttons, text="启动服务", command=self.on_service_start)
+        self.start_button.pack(side="left")
+        self.stop_button = ttk.Button(buttons, text="停止服务", command=self.on_service_stop, state="disabled")
+        self.stop_button.pack(side="left", padx=(6, 0))
+        ttk.Button(buttons, text="刷新状态", command=self.refresh_service).pack(side="left", padx=(6, 0))
+        ttk.Button(buttons, text="写入客户端配置…", command=self.on_write_client).pack(side="left", padx=(6, 0))
+        self.svc_autorefresh = tk.BooleanVar(value=True)
+        ttk.Checkbutton(buttons, variable=self.svc_autorefresh, text="自动刷新").pack(side="left", padx=(12, 0))
+
+        log_box = ttk.LabelFrame(page, text="服务日志", padding=6)
+        log_box.grid(row=3, column=0, sticky="nsew")
+        log_box.columnconfigure(0, weight=1)
+        log_box.rowconfigure(0, weight=1)
+        self.service_log = tk.Text(log_box, height=10, wrap="none", state="disabled", font=("Consolas", 9))
+        self.service_log.grid(row=0, column=0, sticky="nsew")
+        log_scroll = ttk.Scrollbar(log_box, orient="vertical", command=self.service_log.yview)
+        log_scroll.grid(row=0, column=1, sticky="ns")
+        self.service_log.configure(yscrollcommand=log_scroll.set)
+        log_scroll_x = ttk.Scrollbar(log_box, orient="horizontal", command=self.service_log.xview)
+        log_scroll_x.grid(row=1, column=0, sticky="ew")
+        self.service_log.configure(xscrollcommand=log_scroll_x.set)
+
+        self.service_running = False
+        self.service_busy = False
+        self._service_timer = None
+        # Worker threads never touch tkinter: they post results here and the main
+        # thread pumps the queue. Calling `after()` from another thread raises
+        # "main thread is not in main loop" and would strand the UI in "starting".
+        self._service_queue: "queue.Queue[tuple[bool, str]]" = queue.Queue()
+        self._test_results: "queue.Queue[tuple[bool, str]]" = queue.Queue()
+        self._service_pump = None
+        self.load_service_settings()
+        self._pump_timer = None
+        self._schedule_service_refresh()
+        self._schedule_pump()
+
+    def _schedule_service_refresh(self):
+        """Poll the service while the window lives and auto-refresh is on."""
+        self._service_timer = None
+        try:
+            on_service_tab = self.notebook.tab(self.notebook.select(), "text").strip() == "服务"
+        except tk.TclError:
+            on_service_tab = False
+        if on_service_tab and self.svc_autorefresh.get() and not self.service_busy:
+            self.refresh_service(from_timer=True)
+        self._service_timer = self.after(4000, self._schedule_service_refresh)
+
+    def _schedule_pump(self):
+        """Drain worker results every 200ms so the UI reacts immediately."""
+        self._pump_timer = None
+        self._drain_service_queue()
+        self._drain_test_results()
+        self._pump_timer = self.after(200, self._schedule_pump)
+
+    def _drain_service_queue(self):
+        """Apply results posted by worker threads (main thread only)."""
+        while True:
+            try:
+                ok, output = self._service_queue.get_nowait()
+            except queue.Empty:
+                return
+            self._finish_service_action(ok, output)
+
+    def _post_service_result(self, ok: bool, output: str):
+        """Called from a worker thread: queue it, never touch tkinter here."""
+        self._service_queue.put((ok, output))
+
+    def load_service_settings(self):
+        """Remembered start parameters, if the config carries them."""
+        saved = self.raw.get("httpServe") if isinstance(self.raw.get("httpServe"), dict) else {}
+        self.svc_host_var.set(str(saved.get("host", "127.0.0.1")))
+        self.svc_port_var.set(str(saved.get("port", 8765)))
+        self.svc_token_var.set(str(saved.get("token", "")))
+
+    def save_service_settings(self):
+        """Persist start parameters under `httpServe` (token included)."""
+        if not self.svc_remember_var.get():
+            return
+        try:
+            port = int(self.svc_port_var.get().strip() or 8765)
+        except ValueError:
+            port = 8765
+        self.raw["httpServe"] = {
+            "host": self.svc_host_var.get().strip() or "127.0.0.1",
+            "port": port,
+            "token": self.svc_token_var.get(),
+        }
+        try:
+            write_config(self.config_path, self.raw)
+        except OSError as error:
+            show_error("无法保存", str(error), parent=self)
+
+    def set_service_log(self, text: str):
+        self.service_log.configure(state="normal")
+        self.service_log.delete("1.0", "end")
+        self.service_log.insert("1.0", text or "（还没有日志）")
+        self.service_log.see("end")
+        self.service_log.configure(state="disabled")
+
+    def refresh_service(self, from_timer: bool = False):
+        """Read the record, probe /healthz and repaint the service page."""
+        if self.service_busy and from_timer:
+            return
+        record = read_service_record(self.config_path)
+        record_path, log_path = service_paths(self.config_path)
+        if record is None:
+            self.service_running = False
+            self.service_state.set("未运行")
+            self.service_detail.set(f"点「启动服务」开始；记录文件 {record_path.name} 尚未生成。")
+            self.service_dot.configure(foreground="#999999")
+            self.endpoint_var.set("")
+            self.start_button.configure(state="normal")
+            self.stop_button.configure(state="disabled")
+            self.set_service_log(tail_text(log_path, 8000))
+            return
+        alive = pid_alive(record.get("pid"))
+        url = str(record.get("url", ""))
+        if not alive:
+            self.service_running = False
+            self.service_state.set("已停止（上次的进程不在了）")
+            self.service_detail.set(f"pid {record.get('pid')} 已退出；可以重新启动。日志末尾见下方。")
+            self.service_dot.configure(foreground="#cc4444")
+            self.endpoint_var.set(url)
+            self.start_button.configure(state="normal")
+            self.stop_button.configure(state="disabled")
+            self.set_service_log(tail_text(log_path, 8000))
+            return
+        health = probe_health(url)
+        self.service_running = health["ok"]
+        if health["ok"]:
+            self.service_state.set(f"运行中 pid {record.get('pid')}")
+            self.service_detail.set(
+                f"MCP 会话 {health.get('sessions', 0)} 个 · 启动于 {record.get('startedAt', '?')} · "
+                f"认证 {'需要令牌' if record.get('tokenEnv') else '无'}"
+            )
+            self.service_dot.configure(foreground="#2e9e5b")
+            self.start_button.configure(state="disabled")
+            self.stop_button.configure(state="normal")
+        else:
+            self.service_state.set(f"进程在（pid {record.get('pid')}），但 /healthz 无响应")
+            self.service_detail.set(str(health.get("reason", ""))[:200])
+            self.service_dot.configure(foreground="#cc8844")
+            self.start_button.configure(state="disabled")
+            self.stop_button.configure(state="normal")
+        self.endpoint_var.set(url)
+        self.set_service_log(tail_text(log_path, 8000))
+
+    def on_tab_changed(self, _event=None):
+        try:
+            current = self.notebook.tab(self.notebook.select(), "text").strip()
+        except tk.TclError:
+            return
+        if current == "服务":
+            self.refresh_service()
+
+    def _set_service_busy(self, busy: bool):
+        self.service_busy = busy
+        state = "disabled" if busy else "normal"
+        self.start_button.configure(state=state if not self.service_running else "disabled")
+        self.stop_button.configure(state="normal" if self.service_running and not busy else "disabled")
+
+    def on_service_start(self):
+        if self.service_busy:
+            return
+        try:
+            port = int(self.svc_port_var.get().strip() or 8765)
+        except ValueError:
+            show_error("端口不合法", "端口必须是数字。", parent=self)
+            return
+        if not 0 <= port <= 65535:
+            show_error("端口不合法", "端口需在 0–65535 之间。", parent=self)
+            return
+        host = self.svc_host_var.get().strip() or "127.0.0.1"
+        token = self.svc_token_var.get()
+        if host not in ("127.0.0.1", "localhost", "::1") and token == "":
+            if not ask_yes(
+                "没有令牌",
+                f"服务将监听 {host}（非本机地址）却不校验令牌，网络里任何人都能在这里跑 SSH 命令。\n\n仍要继续吗？",
+                parent=self,
+            ):
+                return
+        self.save_service_settings()
+        self._set_service_busy(True)
+        self.service_state.set("正在启动…")
+        self.service_detail.set("等待 /healthz 响应")
+
+        config_path = self.config_path
+
+        def worker():
+            node = shutil.which("node") or "node"
+            args = [node, str(PROGRAM_DIR / "cli.js"), "serve", "start",
+                    "--config", str(config_path), "--host", host, "--port", str(port)]
+            env = dict(os.environ)
+            if token:
+                env[TOKEN_ENV] = token
+                args.extend(["--token-env", TOKEN_ENV])
+            try:
+                result = subprocess.run(
+                    args, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                    cwd=str(PROGRAM_DIR), timeout=45, env=env,
+                )
+                output = ((result.stdout or "") + (result.stderr or "")).strip()
+                ok = result.returncode == 0
+            except Exception as error:  # noqa: BLE001 - shown in the dialog
+                output = str(error)
+                ok = False
+            self._post_service_result(ok, output)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def on_service_stop(self):
+        if self.service_busy:
+            return
+        self._set_service_busy(True)
+        self.service_state.set("正在停止…")
+        config_path = self.config_path
+
+        def worker():
+            node = shutil.which("node") or "node"
+            try:
+                result = subprocess.run(
+                    [node, str(PROGRAM_DIR / "cli.js"), "serve", "stop", "--config", str(config_path)],
+                    capture_output=True, text=True, encoding="utf-8", errors="replace",
+                    cwd=str(PROGRAM_DIR), timeout=30,
+                )
+                output = ((result.stdout or "") + (result.stderr or "")).strip()
+                ok = result.returncode == 0
+            except Exception as error:  # noqa: BLE001
+                output = str(error)
+                ok = False
+            self._post_service_result(ok, output)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _finish_service_action(self, ok: bool, output: str):
+        self.service_busy = False
+        self.refresh_service()
+        if ok:
+            self.set_status(" ".join(output.split())[:160])
+        else:
+            self.set_status(("服务操作失败 — " + " ".join(output.split()))[:200])
+            show_error("服务操作失败", output or "未知错误", parent=self)
+
+    def copy_endpoint(self):
+        url = self.endpoint_var.get()
+        if url == "":
+            return
+        self.clipboard_clear()
+        self.clipboard_append(url)
+        self.set_status(f"已复制 {url}")
+
+    def test_endpoint(self):
+        url = self.endpoint_var.get()
+        if url == "":
+            show_info("先启动服务", "服务还没启动，没有可测试的地址。", parent=self)
+            return
+        health = probe_health(url)
+        if health["ok"]:
+            show_info("连接正常", f"{url}\n会话 {health.get('sessions', 0)} 个", parent=self)
+        else:
+            show_error("连接失败", f"{url}\n{health.get('reason', '')}", parent=self)
+
+    def on_write_client(self):
+        """Register the running endpoint in Cursor / Claude Desktop config."""
+        url = self.endpoint_var.get()
+        if url == "":
+            show_info("先启动服务", "启动服务后再写入客户端配置。", parent=self)
+            return
+        dialog = tk.Toplevel(self)
+        dialog.title("写入客户端配置")
+        dialog.transient(self)
+        dialog.grab_set()
+        dialog.resizable(False, False)
+        frame = ttk.Frame(dialog, padding=14)
+        frame.grid(row=0, column=0, sticky="nsew")
+        frame.columnconfigure(1, weight=1)
+
+        target = tk.StringVar(value="cursor")
+        ttk.Label(frame, text="写到").grid(row=0, column=0, sticky="w")
+        ttk.Combobox(
+            frame, textvariable=target, state="readonly", width=28,
+            values=["cursor", "claude-desktop", "claude-code", "file"],
+        ).grid(row=0, column=1, sticky="ew", padx=(8, 0))
+        ttk.Label(frame, text="文件路径").grid(row=1, column=0, sticky="w", pady=(8, 0))
+        file_var = tk.StringVar(value="")
+        ttk.Entry(frame, textvariable=file_var, width=42).grid(row=1, column=1, sticky="ew", padx=(8, 0), pady=(8, 0))
+        use_token = tk.BooleanVar(value=self.svc_token_var.get() != "")
+        ttk.Checkbutton(frame, text=f"带上 Authorization（读环境变量 {TOKEN_ENV}）", variable=use_token).grid(
+            row=2, column=0, columnspan=2, sticky="w", pady=(8, 0),
+        )
+        snippet = tk.StringVar()
+        preview = tk.Text(frame, height=8, width=64, wrap="none")
+        preview.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+
+        def update_preview(*_args):
+            entry = {"type": "streamable-http", "url": url}
+            if use_token.get():
+                entry["headers"] = {"Authorization": f"${{{TOKEN_ENV}}}"}
+            preview.configure(state="normal")
+            preview.delete("1.0", "end")
+            preview.insert("1.0", json.dumps({"mcpServers": {"dsh-ssh": entry}}, ensure_ascii=False, indent=2))
+            preview.configure(state="disabled")
+
+        for variable in (target, use_token):
+            variable.trace_add("write", update_preview)
+        update_preview()
+
+        def do_write():
+            chosen = target.get()
+            args = [shutil.which("node") or "node", str(PROGRAM_DIR / "cli.js"), "client", "add", chosen,
+                    "--url", url]
+            if chosen == "file":
+                path = file_var.get().strip()
+                if path == "":
+                    show_error("缺少路径", "选择 file 时要填文件路径。", parent=dialog)
+                    return
+                args.extend(["--file", path])
+            if use_token.get():
+                args.extend(["--token-env", TOKEN_ENV])
+            try:
+                result = subprocess.run(
+                    args, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                    cwd=str(PROGRAM_DIR), timeout=30,
+                )
+                output = ((result.stdout or "") + (result.stderr or "")).strip()
+                ok = result.returncode == 0
+            except Exception as error:  # noqa: BLE001
+                output = str(error)
+                ok = False
+            if ok:
+                dialog.destroy()
+                show_info("已写入", output or "完成", parent=self)
+                self.set_status("已写入客户端配置")
+            else:
+                show_error("写入失败", output or "未知错误", parent=dialog)
+
+        row = ttk.Frame(frame)
+        row.grid(row=4, column=0, columnspan=2, sticky="e", pady=(10, 0))
+        ttk.Button(row, text="写入", command=do_write).pack(side="right")
+        ttk.Button(row, text="取消", command=dialog.destroy).pack(side="right", padx=(6, 0))
 
     # -- status ----------------------------------------------------------
     def mark_dirty(self):
@@ -554,7 +1085,7 @@ class App(tk.Tk):
         try:
             self.raw = read_config(self.config_path)
         except ValueError as error:
-            messagebox.showerror("读取失败", str(error), parent=self)
+            show_error("读取失败", str(error), parent=self)
             self.raw = {}
         hosts = self.raw.get("hosts")
         self.hosts = [entry for entry in hosts if isinstance(entry, dict)] if isinstance(hosts, list) else []
@@ -611,7 +1142,7 @@ class App(tk.Tk):
         try:
             self.commit_form()
         except ValueError as error:
-            messagebox.showerror("字段不合法", str(error), parent=self)
+            show_error("字段不合法", str(error), parent=self)
             if self.selected >= 0:
                 self.tree.selection_set(str(self.selected))
             return
@@ -624,7 +1155,7 @@ class App(tk.Tk):
         try:
             self.commit_form()
         except ValueError as error:
-            messagebox.showerror("字段不合法", str(error), parent=self)
+            show_error("字段不合法", str(error), parent=self)
             return
         used = {entry.get("name") for entry in self.hosts}
         index = len(self.hosts) + 1
@@ -644,12 +1175,12 @@ class App(tk.Tk):
     def on_duplicate(self):
         entry = self.current_entry()
         if entry is None:
-            messagebox.showinfo("没有选中主机", "先在左侧选中一台主机。", parent=self)
+            show_info("没有选中主机", "先在左侧选中一台主机。", parent=self)
             return
         try:
             self.commit_form()
         except ValueError as error:
-            messagebox.showerror("字段不合法", str(error), parent=self)
+            show_error("字段不合法", str(error), parent=self)
             return
         used = {item.get("name") for item in self.hosts}
         base = entry.get("name", "host")
@@ -667,9 +1198,9 @@ class App(tk.Tk):
     def on_delete(self):
         entry = self.current_entry()
         if entry is None:
-            messagebox.showinfo("没有选中主机", "先在左侧选中一台主机。", parent=self)
+            show_info("没有选中主机", "先在左侧选中一台主机。", parent=self)
             return
-        if not messagebox.askyesno("删除主机", f"确定删除 {entry.get('name', '')}？", parent=self):
+        if not ask_yes("删除主机", f"确定删除 {entry.get('name', '')}？", parent=self):
             return
         self.hosts.pop(self.selected)
         self.selected = -1
@@ -706,16 +1237,16 @@ class App(tk.Tk):
         try:
             data = self.collect()
         except ValueError as error:
-            messagebox.showerror("无法保存", str(error), parent=self)
+            show_error("无法保存", str(error), parent=self)
             return
         problem = self.validate_names()
         if problem is not None:
-            messagebox.showerror("无法保存", problem, parent=self)
+            show_error("无法保存", problem, parent=self)
             return
         try:
             write_config(self.config_path, data)
         except OSError as error:
-            messagebox.showerror("写入失败", str(error), parent=self)
+            show_error("写入失败", str(error), parent=self)
             return
         self.raw = data
         self.refresh_list()
@@ -724,22 +1255,22 @@ class App(tk.Tk):
     def on_test(self):
         entry = self.current_entry()
         if entry is None:
-            messagebox.showinfo("没有选中主机", "先在左侧选中一台主机。", parent=self)
+            show_info("没有选中主机", "先在左侧选中一台主机。", parent=self)
             return
         # The CLI reads the file, so save first and test exactly what was saved.
         try:
             data = self.collect()
         except ValueError as error:
-            messagebox.showerror("无法测试", str(error), parent=self)
+            show_error("无法测试", str(error), parent=self)
             return
         problem = self.validate_names()
         if problem is not None:
-            messagebox.showerror("无法测试", problem, parent=self)
+            show_error("无法测试", problem, parent=self)
             return
         try:
             write_config(self.config_path, data)
         except OSError as error:
-            messagebox.showerror("写入失败", str(error), parent=self)
+            show_error("写入失败", str(error), parent=self)
             return
         self.raw = data
         self.refresh_list()
@@ -759,18 +1290,26 @@ class App(tk.Tk):
             except Exception as error:  # noqa: BLE001 - surface any failure in the dialog
                 output = str(error)
                 ok = False
-            self.after(0, lambda: self._finish_test(ok, output))
+            self._test_results.put((ok, output))
 
         threading.Thread(target=worker, args=(entry.get("name", ""),), daemon=True).start()
+
+    def _drain_test_results(self):
+        while True:
+            try:
+                ok, output = self._test_results.get_nowait()
+            except queue.Empty:
+                return
+            self._finish_test(ok, output)
 
     def _finish_test(self, ok: bool, output: str):
         self.test_button.configure(state="normal")
         flat = " ".join(output.split())
         self.set_status(("连接正常 — " if ok else "连接失败 — ") + flat[:140])
         if ok:
-            messagebox.showinfo("测试连接", output or "连接成功", parent=self)
+            show_info("测试连接", output or "连接成功", parent=self)
         else:
-            messagebox.showerror("测试连接", output or "连接失败", parent=self)
+            show_error("测试连接", output or "连接失败", parent=self)
 
     def choose_file(self):
         chosen = filedialog.askopenfilename(
@@ -781,6 +1320,8 @@ class App(tk.Tk):
             self.config_path = Path(chosen)
             self.path_var.set(str(self.config_path))
             self.reload()
+            self.load_service_settings()
+            self.refresh_service()
 
     def open_folder(self):
         folder = self.config_path.parent
@@ -792,11 +1333,19 @@ class App(tk.Tk):
             else:
                 subprocess.Popen(["xdg-open", str(folder)])
         except OSError as error:
-            messagebox.showerror("无法打开目录", str(error), parent=self)
+            show_error("无法打开目录", str(error), parent=self)
 
     def on_close(self):
-        if self.dirty and not messagebox.askyesno("未保存", "有改动还没保存，确定关闭吗？", parent=self):
+        if self.dirty and not ask_yes("未保存", "有改动还没保存，确定关闭吗？", parent=self):
             return
+        for timer in (self._service_timer, self._pump_timer):
+            if timer is not None:
+                try:
+                    self.after_cancel(timer)
+                except tk.TclError:
+                    pass
+        self._service_timer = None
+        self._pump_timer = None
         self.destroy()
 
 

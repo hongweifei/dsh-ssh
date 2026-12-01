@@ -1,4 +1,6 @@
 node_modules/
 config.json
 config.local.json
+serve.json
+serve.log
 __pycache__/

@@ -1,282 +1,210 @@
 /**
  * A stdio MCP server for the same SSH operations the DSH plugin exposes.
  *
- * Transport: MCP stdio, i.e. newline-delimited JSON-RPC 2.0 on stdin/stdout.
- * stdout carries protocol messages only; diagnostics go to stderr.
+ * This module only wires the pieces together: config, credentials, sessions and
+ * the protocol transports live in their own files. `runMcpServer` keeps the
+ * historical stdio behaviour and adds `--http` for the Streamable HTTP transport.
  *
- * Supported methods: initialize, ping, tools/list, tools/call, plus the
- * `notifications/initialized`, `notifications/cancelled` and `logging/setLevel`
- * housekeeping calls. Protocol versions 2024-11-05 through 2025-06-18 are
- * accepted (the client's version is echoed when known).
- *
- * The server never exits because a tool failed: failures come back as
- * `isError: true` content so the model can read the reason and retry.
+ *   node mcp.js                                  # stdio
+ *   node mcp.js --http --port 8765               # http://127.0.0.1:8765/mcp
+ *   node cli.js serve --port 8765 --token s3cret # same, managed from the CLI
  */
-import { readFileSync } from 'node:fs'
-import { createInterface } from 'node:readline'
+import { readFileSync, unlinkSync } from 'node:fs'
 import { createAskpass } from '../connection.js'
 import { createOsDetector } from '../detect.js'
 import { createSessionManager } from '../session.js'
 import { createConfigSource, defaultConfigPath, resolveConfigPath } from './config.js'
+import { readPackage } from './core.js'
+import { serveHttp } from './http.js'
+import { runStdioServer } from './stdio.js'
 import { createMcpTools } from './tools.js'
 
-/** Newest protocol revision this server implements. */
-const LATEST_PROTOCOL = '2025-06-18'
-/** Every revision whose tool semantics this server understands. */
-const SUPPORTED_PROTOCOLS = new Set(['2024-11-05', '2025-03-26', '2025-06-18'])
+const DEFAULT_HTTP_PORT = 8765
 
-const PARSE_ERROR = -32700
-const INVALID_REQUEST = -32600
-const METHOD_NOT_FOUND = -32601
-const INVALID_PARAMS = -32602
-const INTERNAL_ERROR = -32603
-
-/** Server metadata read from package.json, so version bumps stay in one place. */
-function readPackage() {
-  try {
-    return JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'))
-  } catch {
-    return { name: 'dsh-ssh', version: '0.0.0' }
+/** Parse the flags this entry point understands. */
+export function parseServeArgs(args) {
+  const options = {
+    http: false,
+    host: '127.0.0.1',
+    port: undefined,
+    path: undefined,
+    token: undefined,
+    tokenEnv: undefined,
+    sessionIdleMs: undefined,
+    config: undefined,
+    record: undefined,
   }
-}
-
-/** Instructions surfaced to the model by clients that show them. */
-function instructionsFor(config) {
-  const hosts = config.hosts.map((host) => host.name).join(', ')
-  return [
-    'SSH tools for configured remote hosts. Call ssh_hosts first to see aliases, OS and warm sessions.',
-    hosts === '' ? 'No hosts are configured yet.' : `Configured hosts: ${hosts}.`,
-    'ssh_exec runs shell commands with the configured user privileges on the remote host; nothing is sandboxed there.',
-    'A persistent login shell is reused per host by default, so cd and environment changes persist between calls; ' +
-      'pass "fresh": true for a one-shot connection, multi-line scripts, or commands that read stdin (more, pause, set /p).',
-    'Windows hosts run cmd.exe: use Windows commands and %VARIABLE% syntax. Output is decoded as UTF-8 or GBK automatically.',
-  ].join(' ')
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index]
+    const value = () => {
+      const next = args[index + 1]
+      if (next === undefined || next.startsWith('--')) throw new Error(`${arg} needs a value`)
+      index += 1
+      return next
+    }
+    const inline = arg.includes('=') ? arg.slice(arg.indexOf('=') + 1) : undefined
+    const flag = arg.includes('=') ? arg.slice(0, arg.indexOf('=')) : arg
+    switch (flag) {
+      case '--http':
+        options.http = true
+        break
+      case '--host':
+        options.host = inline ?? value()
+        break
+      case '--port': {
+        const text = inline ?? value()
+        const port = Number(text)
+        if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error(`--port must be 0-65535, got ${text}`)
+        options.port = port
+        break
+      }
+      case '--path':
+        options.path = inline ?? value()
+        if (!options.path.startsWith('/')) throw new Error('--path must start with "/"')
+        break
+      case '--token':
+        options.token = inline ?? value()
+        break
+      case '--token-env':
+        options.tokenEnv = inline ?? value()
+        break
+      case '--record':
+        options.record = inline ?? value()
+        break
+      case '--session-idle-ms': {
+        const text = inline ?? value()
+        const ms = Number(text)
+        if (!Number.isInteger(ms) || ms < 1000) throw new Error(`--session-idle-ms must be >= 1000, got ${text}`)
+        options.sessionIdleMs = ms
+        break
+      }
+      case '--config':
+        options.config = inline ?? value()
+        break
+      default:
+        // Unknown flags are ignored on purpose: clients sometimes append their
+        // own switches, and stdio protocol traffic must never be disturbed.
+        break
+    }
+  }
+  return options
 }
 
 /**
- * Start the MCP server on this process's stdio.
+ * Build the shared services (config, credentials, sessions, tools) once.
+ * @param root0 - resolved config path and the transport log sink.
+ */
+export function createServices({ configPath, explicit, log }) {
+  const source = createConfigSource({ path: configPath, explicit, onLog: log })
+  const getConfig = () => source.read()
+  // A named config that cannot be read is a startup error; the default path may
+  // be absent and simply yields an empty host list.
+  getConfig()
+  const askpass = createAskpass(() => getConfig().config.askpassPath)
+  const detector = createOsDetector()
+  const sessions = createSessionManager({ getConfig })
+  const tools = createMcpTools({ getConfig, askpass, detector, sessions, configPath })
+  return {
+    getConfig,
+    tools,
+    sessions,
+    askpass,
+    /** Release everything the transport created. */
+    dispose() {
+      sessions.closeAll()
+      askpass.cleanup()
+    },
+  }
+}
+
+/**
+ * Start the MCP server on stdio or HTTP.
  * @param args - CLI arguments (without the node/script prefix).
  */
 export async function runMcpServer(args = process.argv.slice(2)) {
+  const pkg = readPackage()
   if (args.includes('--help') || args.includes('-h')) {
     process.stdout.write(
       [
-        'dsh-ssh MCP server (stdio)',
+        'dsh-ssh MCP server',
         '',
-        'Usage: dsh-ssh-mcp [--config <path>]',
+        'Usage: dsh-ssh-mcp [--http] [--host 127.0.0.1] [--port 8765] [--path /mcp] [--token <secret>] [--config <path>]',
+        '',
+        'Without --http it speaks JSON-RPC on stdio, which is what MCP clients expect by default.',
+        'With --http it serves the Streamable HTTP transport (POST/GET/DELETE on the path).',
         '',
         'Config resolution: --config, $DSH_SSH_CONFIG, then config.json next to mcp.js (' + defaultConfigPath() + ').',
         'The file is JSON: { "hosts": [...], "commandTimeoutMs": 60000, ... }; see config.example.json.',
-        'See README.md for the full shape and client snippets.',
         '',
       ].join('\n'),
     )
     return
   }
-  const pkg = readPackage()
   if (args.includes('--version') || args.includes('-v')) {
     process.stdout.write(`${pkg.version}\n`)
     return
   }
 
-  const resolved = resolveConfigPath(args)
-  const log = (message) => {
-    process.stderr.write(`[dsh-ssh-mcp] ${message}\n`)
-  }
-  const source = createConfigSource({ path: resolved.path, explicit: resolved.explicit, onLog: log })
-  const getConfig = () => source.read()
-  // A named config that cannot be read is a startup error; the default path may
-  // be absent and simply yields an empty host list.
-  getConfig()
+  const options = parseServeArgs(args)
+  const log = (message) => process.stderr.write(`[dsh-ssh-mcp] ${message}\n`)
+  const resolved = resolveConfigPath(
+    options.config === undefined ? [] : ['--config', options.config],
+  )
+  const services = createServices({ configPath: resolved.path, explicit: resolved.explicit, log })
 
-  const askpass = createAskpass(() => getConfig().config.askpassPath)
-  const detector = createOsDetector()
-  const sessions = createSessionManager({ getConfig })
-  const tools = createMcpTools({ getConfig, askpass, detector, sessions, configPath: resolved.path })
-
-  let ready = false
-  let shuttingDown = false
-  const inFlight = new Map()
-  const cancelled = new Set()
-
-  const send = (message) => {
-    if (shuttingDown) return
-    try {
-      process.stdout.write(`${JSON.stringify(message)}\n`)
-    } catch {
-      /* the client went away; the close handler exits */
-    }
-  }
-  const reply = (id, result) => send({ jsonrpc: '2.0', id, result })
-  const replyError = (id, code, message, data) =>
-    send({ jsonrpc: '2.0', id, error: { code, message, ...(data === undefined ? {} : { data }) } })
-
-  function shutdown(code) {
-    if (shuttingDown) return
-    shuttingDown = true
-    for (const controller of inFlight.values()) controller.abort()
-    inFlight.clear()
-    sessions.closeAll()
-    askpass.cleanup()
-    process.exitCode = code
-    // Let a pending stdout write flush, then leave even if a stray handle is
-    // still open (a killed ssh child, an askpass temp file, ...).
-    const finish = () => process.exit(code)
-    if (process.stdout.writableLength === 0) setImmediate(finish)
-    else {
-      process.stdout.once('drain', finish)
-      setTimeout(finish, 500).unref?.()
-    }
-  }
-
-  function negotiateVersion(requested) {
-    return SUPPORTED_PROTOCOLS.has(requested) ? requested : LATEST_PROTOCOL
-  }
-
-  async function handleCall(id, params) {
-    const name = params?.name
-    if (typeof name !== 'string' || name === '') {
-      replyError(id, INVALID_PARAMS, 'tools/call requires a tool name')
-      return
-    }
-    if (!tools.has(name)) {
-      replyError(id, INVALID_PARAMS, `Unknown tool: ${name}`)
-      return
-    }
-    const args = params?.arguments ?? {}
-    if (args === null || typeof args !== 'object' || Array.isArray(args)) {
-      replyError(id, INVALID_PARAMS, 'tools/call arguments must be an object')
-      return
-    }
-    const key = String(id)
-    const controller = new AbortController()
-    inFlight.set(key, controller)
-    try {
-      const outcome = await tools.callSafely(name, args, controller.signal)
-      if (cancelled.has(key)) {
-        cancelled.delete(key)
-        return
-      }
-      send({ jsonrpc: '2.0', id, result: { content: outcome.content, ...(outcome.isError ? { isError: true } : {}) } })
-    } catch (error) {
-      if (cancelled.has(key)) {
-        cancelled.delete(key)
-        return
-      }
-      replyError(id, INTERNAL_ERROR, error instanceof Error ? error.message : String(error))
-    } finally {
-      inFlight.delete(key)
-    }
-  }
-
-  async function handleMessage(message) {
-    if (Array.isArray(message)) {
-      // JSON-RPC batching was removed in 2025-06-18 but older clients may use it.
-      const results = []
-      for (const entry of message) {
-        const result = await handleOne(entry)
-        if (result !== undefined) results.push(result)
-      }
-      if (results.length > 0) send(results)
-      return
-    }
-    const single = await handleOne(message)
-    if (single !== undefined) send(single)
-  }
-
-  /**
-   * Handle one JSON-RPC message and return the response envelope, or undefined
-   * for notifications.
-   */
-  async function handleOne(message) {
-    if (message === null || typeof message !== 'object' || Array.isArray(message)) {
-      return { jsonrpc: '2.0', id: null, error: { code: INVALID_REQUEST, message: 'Invalid Request' } }
-    }
-    const hasId = Object.prototype.hasOwnProperty.call(message, 'id')
-    const id = hasId ? message.id : undefined
-    const method = message.method
-    const params = message.params
-    if (message.jsonrpc !== '2.0' || typeof method !== 'string') {
-      return hasId
-        ? { jsonrpc: '2.0', id, error: { code: INVALID_REQUEST, message: 'Invalid Request' } }
-        : undefined
-    }
-
-    // Notifications never get a response.
-    if (!hasId) {
-      if (method === 'notifications/cancelled') {
-        const requestId = params?.requestId
-        if (requestId !== undefined) {
-          const key = String(requestId)
-          cancelled.add(key)
-          inFlight.get(key)?.abort()
-        }
-      }
-      // `notifications/initialized` only acknowledges the handshake; `ready`
-      // is set by the initialize request itself.
-      return undefined
-    }
-
-    switch (method) {
-      case 'initialize': {
-        const requested = typeof params?.protocolVersion === 'string' ? params.protocolVersion : LATEST_PROTOCOL
-        const version = negotiateVersion(requested)
-        ready = true
-        return {
-          jsonrpc: '2.0',
-          id,
-          result: {
-            protocolVersion: version,
-            capabilities: { tools: { listChanged: false } },
-            serverInfo: { name: pkg.name ?? 'dsh-ssh', version: pkg.version ?? '0.0.0' },
-            instructions: instructionsFor(getConfig().config),
-          },
-        }
-      }
-      case 'ping':
-        return { jsonrpc: '2.0', id, result: {} }
-      case 'tools/list': {
-        if (!ready) return { jsonrpc: '2.0', id, error: { code: INVALID_REQUEST, message: 'Server not initialized' } }
-        return { jsonrpc: '2.0', id, result: { tools: tools.list() } }
-      }
-      case 'tools/call': {
-        if (!ready) return { jsonrpc: '2.0', id, error: { code: INVALID_REQUEST, message: 'Server not initialized' } }
-        await handleCall(id, params)
-        return undefined
-      }
-      case 'logging/setLevel':
-        return { jsonrpc: '2.0', id, result: {} }
-      case 'resources/list':
-        return { jsonrpc: '2.0', id, result: { resources: [] } }
-      case 'prompts/list':
-        return { jsonrpc: '2.0', id, result: { prompts: [] } }
-      default:
-        return { jsonrpc: '2.0', id, error: { code: METHOD_NOT_FOUND, message: `Method not found: ${method}` } }
-    }
-  }
-
-  const input = createInterface({ input: process.stdin, crlfDelay: Infinity, terminal: false })
-  input.on('line', (line) => {
-    const text = line.trim()
-    if (text === '') return
-    let parsed
-    try {
-      parsed = JSON.parse(text)
-    } catch (error) {
-      replyError(null, PARSE_ERROR, `Parse error: ${error instanceof Error ? error.message : String(error)}`)
-      return
-    }
-    void handleMessage(parsed).catch((error) => {
-      replyError(null, INTERNAL_ERROR, error instanceof Error ? error.message : String(error))
+  if (!options.http) {
+    runStdioServer({
+      tools: services.tools,
+      getConfig: services.getConfig,
+      pkg,
+      log: (message) => {
+        if (process.env.DSH_SSH_DEBUG === '1') log(message)
+      },
+      onShutdown: () => services.dispose(),
     })
+    return
+  }
+
+  const http = serveHttp({
+    tools: services.tools,
+    getConfig: services.getConfig,
+    pkg,
+    host: options.host,
+    port: options.port ?? DEFAULT_HTTP_PORT,
+    path: options.path,
+    token: options.token ?? (options.tokenEnv === undefined ? undefined : process.env[options.tokenEnv]),
+    tokenEnv: options.tokenEnv,
+    sessionIdleMs: options.sessionIdleMs,
+    log,
   })
-  input.on('close', () => shutdown(0))
+  if (options.record !== undefined) http.setRecordPath(options.record)
+  let url
+  try {
+    ({ url } = await http.listen())
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    process.stderr.write(`[dsh-ssh-mcp] cannot listen: ${message}\n`)
+    services.dispose()
+    process.exit(1)
+  }
+  process.stdout.write(`MCP HTTP listening on ${url}\n`)
+  const shutdown = (code) => {
+    // Remove the record first, so `status` never sees a dead pid as running.
+    if (options.record !== undefined) {
+      try {
+        const current = JSON.parse(readFileSync(options.record, 'utf8'))
+        if (current?.pid === process.pid) unlinkSync(options.record)
+      } catch {
+        /* no record to remove */
+      }
+    }
+    void http.close().then(() => {
+      services.dispose()
+      process.exit(code)
+    })
+  }
   process.on('SIGINT', () => shutdown(130))
   process.on('SIGTERM', () => shutdown(143))
-
-  if (process.env.DSH_SSH_DEBUG === '1') {
-    log(`ready: ${initial.config.hosts.length} host(s), config ${resolved.path}`)
-  }
 }
 
-export { LATEST_PROTOCOL, SUPPORTED_PROTOCOLS }
+export { DEFAULT_HTTP_PORT }

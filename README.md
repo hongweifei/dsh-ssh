@@ -91,7 +91,9 @@ node cli.js test  prod               # 真连一次，跑 ver / uname -a
 node cli.js exec  prod -- 'df -h'    # 在常驻会话里跑一条命令
 node cli.js path                     # 打印当前使用的 config.json
 node cli.js gui                      # 打开下面的 tkinter 窗口
-node cli.js mcp                      # 启动 MCP stdio 服务端
+node cli.js mcp                      # 前台跑 MCP stdio 服务端
+node cli.js serve start              # 后台跑 MCP HTTP 服务（见下）
+node cli.js client add cursor        # 把 HTTP 端点写进客户端配置
 ```
 
 - **少了参数就提问**：`node cli.js add` 不给任何参数时逐项询问（别名、地址、端口、用户、
@@ -103,25 +105,83 @@ node cli.js mcp                      # 启动 MCP stdio 服务端
 - 写文件是原子的，字段顺序固定，表单之外的字段（如 `extraOptions`、未知顶层键）原样保留。
 - 退出码：0 成功，1 失败，2 用法错误——适合脚本判断。
 
+## HTTP 服务：常驻，供多客户端共用
+
+stdio 每次都要由客户端拉起一个进程，而且一个进程只服务一个客户端。`serve` 把同一套工具
+跑成**常驻 HTTP 服务**（MCP Streamable HTTP），多个客户端、多次会话共用一个进程，常驻登录
+shell 也因此能跨调用复用。
+
+```bash
+# 后台启动（脱离当前终端），默认 127.0.0.1:8765/mcp
+node cli.js serve start
+node cli.js serve start --port 8765 --token s3cret           # 需要 Authorization: Bearer s3cret
+node cli.js serve start --host 0.0.0.0 --token-env MY_TOKEN  # 令牌从环境变量读
+
+node cli.js serve status        # 运行中? pid / 地址 / 会话数
+node cli.js serve logs --lines 40
+node cli.js serve stop
+```
+
+- 服务进程分离（detached），关掉终端不影响；记录写在配置旁的 `serve.json`，日志在
+  `serve.log`，两者都在 `config.json` 同级目录，仍是绿色目录。
+- **令牌不落盘**：`--token` 只通过环境变量交给子进程，`serve.json` 只记变量名；
+  客户端配置里用 `${DSH_SSH_HTTP_TOKEN}` 占位。
+- 端口被占用会**明确失败**（exit 1，日志写明 `EADDRINUSE`），不会假装启动成功。
+- 会话空闲 `--session-idle-ms`（默认 30 分钟）后回收；`DELETE /mcp` 立即结束会话。
+
+HTTP 协议面（一个端点搞定全部）：
+
+| 方法 | 作用 |
+|---|---|
+| `POST /mcp` | JSON-RPC 请求；`initialize` 返回 `Mcp-Session-Id`，后续请求带回该头 |
+| `GET /mcp` | SSE 流（本服务不主动推送，仅保活） |
+| `DELETE /mcp` | 结束会话 |
+| `GET /` | 服务信息（版本、会话数、是否要令牌） |
+| `GET /healthz` | 存活探针，`{"ok":true,"sessions":N}` |
+
+不带 `Mcp-Session-Id` 的业务请求会被 400 挡掉（只有 `initialize` 能开新会话），避免误用别人的
+会话；批请求（JSON 数组）与 2024-11-05 ~ 2025-06-18 的协议版本都支持。
+
+### 把端点写进客户端配置
+
+```bash
+node cli.js client show cursor          # 只打印，不改文件
+node cli.js client add  cursor          # 写入 ~/.cursor/mcp.json
+node cli.js client add  claude-desktop  # 写入 Claude Desktop 配置
+node cli.js client add  claude-code     # 写入 ~/.claude.json
+node cli.js client add  file --file D:/path/mcp.json
+```
+
+只改 `mcpServers` 这一个键，其余内容原样保留，并在改动前留一份 `.bak`。要带认证就加
+`--token-env DSH_SSH_HTTP_TOKEN`，会写成 `"Authorization": "Bearer ${DSH_SSH_HTTP_TOKEN}"`。
+
 ## GUI：tkinter 窗口
 
-不用起服务、不用开浏览器，一个本地窗口：
+不用起服务、不用开浏览器，一个本地窗口，**两个页签**：
 
 ```bash
 node cli.js gui          # 自动找一个带 tkinter 的 Python 启动
 python src/gui/app.py    # 或者直接跑脚本
 ```
 
-界面：左边是主机表（别名 / 地址 / 认证），右边是选中主机的表单，下面是全局设置。
+**主机页**：左边是主机表（别名 / 地址 / 认证），右边是选中主机的表单，下面是全局设置。
 
 - 认证方式选「私钥」只显示私钥路径，选「密码」才显示口令块，避免无关字段干扰。
 - 口令来源三选一：直接填写（明文，输入框以 `*` 显示）、环境变量、密码文件。
-- 「新建 / 删除 / 复制」、`Ctrl+S` 保存；有未保存改动时标题栏状态会标「● 未保存」。
+- 「新建 / 删除 / 复制」、`Ctrl+S` 保存；有未保存改动时状态行会标「● 未保存」。
 - 「测试连接」会先落盘再用 `cli.js test` 后台验证，结果以对话框和状态行显示，不阻塞界面。
 - 只改它认识的字段，文件里其余内容（含未知键）原样写回；保存前检查别名非空、不重复、端口合法。
-- 需要 Python 3.8+ 且带 tkinter（Windows 官方安装包默认自带）。macOS 上 `node cli.js gui`
-  会避免用 `pythonw`。
-- 没有 GUI 的环境（服务器、CI）继续用命令行，两者读写同一份文件，改完刷新即可。
+
+**服务页**：管理上面那个 HTTP 服务，不用记命令。
+
+- 状态灯 + pid + 地址 + 会话数，自动刷新（默认 4 秒，可关）。
+- 「启动服务 / 停止服务」；监听地址、端口、访问令牌都能在界面里填，启动失败会直接弹出服务日志。
+- 「复制 / 测试」端点；「写入客户端配置…」可选 Cursor / Claude Desktop / Claude Code / 任意文件，
+  并预览将写入的 JSON。
+- 「记住令牌」默认**不勾选**：勾选才会把令牌明文存进 `config.json` 的 `httpServe`，否则只作用于本次运行。
+
+需要 Python 3.8+ 且带 tkinter（Windows 官方安装包默认自带）。没有 GUI 的环境继续用命令行，
+两者读写同一份文件。
 
 ## 作为 MCP 服务端（Claude Desktop / Cursor / 其他客户端）
 
@@ -428,8 +488,12 @@ dsh-ssh/
 │   ├── mcp/              # MCP 适配层：复用上面的工具，只换协议与配置来源
 │   │   ├── config.js     # JSON 配置读取（--config / DSH_SSH_CONFIG / 程序同目录 config.json）
 │   │   ├── store.js      # 读写与修改主机条目（原子写、字段顺序、保留未知键）
+│   │   ├── core.js       # 传输无关的 JSON-RPC 状态机（会话、取消、initialize）
+│   │   ├── stdio.js      # stdio 传输：stdin/stdout 换行分帧
+│   │   ├── http.js       # Streamable HTTP：POST/GET/DELETE、会话、令牌、CORS
+│   │   ├── service.js    # 后台服务启停、serve.json 记录、存活探测
 │   │   ├── tools.js      # 插件工具对象 -> MCP tools/list + content
-│   │   └── server.js     # JSON-RPC 2.0、initialize、tools/*、取消、退出
+│   │   └── server.js     # 入口：装配服务并选择传输
 │   ├── tools/            # 每个面向模型的工具一个文件
 │   │   ├── hosts.js  exec.js  upload.js  download.js
 │   │   └── shared.js     # 参数校验与渲染小工具
