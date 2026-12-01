@@ -75,6 +75,54 @@ Windows 中文主机的 `cmd.exe` 把 `dir`、`type` 这类输出按 **GBK（代
 跟着变，因为解码是每次调用独立做的。
 
 
+## 命令行：`dsh-ssh`
+
+`cli.js` 管理同一份 `config.json`，不打开窗口、不需要 DSH：
+
+```bash
+node cli.js list                     # 列出主机（口令脱敏）
+node cli.js add --name prod --host example.com --user deploy --os linux --auth key
+node cli.js add --name win  --host 10.0.0.9 --user administrator --os windows \
+               --auth password --password-env WIN_PASS
+node cli.js edit prod --port 2222 --description "线上机"
+node cli.js show  prod               # 单台主机的 JSON，password 显示为 ***
+node cli.js remove prod --yes
+node cli.js test  prod               # 真连一次，跑 ver / uname -a
+node cli.js exec  prod -- 'df -h'    # 在常驻会话里跑一条命令
+node cli.js path                     # 打印当前使用的 config.json
+node cli.js gui                      # 打开下面的 tkinter 窗口
+node cli.js mcp                      # 启动 MCP stdio 服务端
+```
+
+- **少了参数就提问**：`node cli.js add` 不给任何参数时逐项询问（别名、地址、端口、用户、
+  系统、认证方式，必要时还有私钥路径或口令来源）。
+- **脚本里不会卡住**：stdin 不是终端时，缺少必填项会直接报错并提示该用哪个参数，不会写出
+  一台空主机；管道喂答案也支持（`printf 'a\nb\n...' | node cli.js add`）。
+- 口令可以用 `--password`（明文入库）、`--password-env`、`--password-file` 三种给法；
+  切换认证方式为 key 时会自动清掉遗留的 password 字段。
+- 写文件是原子的，字段顺序固定，表单之外的字段（如 `extraOptions`、未知顶层键）原样保留。
+- 退出码：0 成功，1 失败，2 用法错误——适合脚本判断。
+
+## GUI：tkinter 窗口
+
+不用起服务、不用开浏览器，一个本地窗口：
+
+```bash
+node cli.js gui          # 自动找一个带 tkinter 的 Python 启动
+python src/gui/app.py    # 或者直接跑脚本
+```
+
+界面：左边是主机表（别名 / 地址 / 认证），右边是选中主机的表单，下面是全局设置。
+
+- 认证方式选「私钥」只显示私钥路径，选「密码」才显示口令块，避免无关字段干扰。
+- 口令来源三选一：直接填写（明文，输入框以 `*` 显示）、环境变量、密码文件。
+- 「新建 / 删除 / 复制」、`Ctrl+S` 保存；有未保存改动时标题栏状态会标「● 未保存」。
+- 「测试连接」会先落盘再用 `cli.js test` 后台验证，结果以对话框和状态行显示，不阻塞界面。
+- 只改它认识的字段，文件里其余内容（含未知键）原样写回；保存前检查别名非空、不重复、端口合法。
+- 需要 Python 3.8+ 且带 tkinter（Windows 官方安装包默认自带）。macOS 上 `node cli.js gui`
+  会避免用 `pythonw`。
+- 没有 GUI 的环境（服务器、CI）继续用命令行，两者读写同一份文件，改完刷新即可。
+
 ## 作为 MCP 服务端（Claude Desktop / Cursor / 其他客户端）
 
 插件依赖 DSH 的 Loader 提供配置和工具上下文，离开 DSH 就用不了。`mcp.js` 把同一套 SSH
@@ -90,7 +138,8 @@ Windows 中文主机的 `cmd.exe` 把 `dir`、`type` 这类输出按 **GBK（代
 
 ```
 dsh-ssh/
-├── mcp.js
+├── cli.js / dsh-ssh.cmd      # 命令行入口（Windows 用 .cmd，Linux/macOS 用 dsh-ssh）
+├── mcp.js                    # MCP 服务端
 ├── dsh-ssh-mcp.cmd      # Windows 启动器（客户端把 command 指向它即可）
 ├── dsh-ssh-mcp          # Linux / macOS 启动器
 ├── config.json          # 你的配置（已 .gitignore，不会进仓库）
@@ -101,6 +150,8 @@ dsh-ssh/
 ```bash
 # 在目录里直接跑
 node mcp.js
+node cli.js list
+.\dsh-ssh.cmd add --name prod --host example.com --user deploy
 
 # 或者从任何地方指向这个目录
 node D:/Tools/dsh-ssh/mcp.js
@@ -355,6 +406,7 @@ DSH 自己也可以通过 MCP 客户端插件连接这个服务端（`transport:
 ```
 dsh-ssh/
 ├── index.js              # Host 入口：name / inject / Config / apply（只做装配）
+├── cli.js                # 命令行入口：主机管理 / test / exec / gui / mcp
 ├── mcp.js                # 独立 MCP 服务端入口（stdio JSON-RPC）
 ├── client.js             # Client 产物：打包好的单文件，由 build-client.mjs 生成
 ├── build-client.mjs      # 客户端构建脚本（esbuild，把 src/client/ 打成 client.js）
@@ -368,8 +420,14 @@ dsh-ssh/
 │   ├── openssh.js        # ssh/scp 参数构造、主机查找
 │   ├── live.js           # 内存态实时活动日志（有界环形缓冲 + 订阅）
 │   ├── route.js          # 同源 SSE 端点 /plugins/dsh-ssh/live
+│   ├── cli/              # 命令行：解析参数、增删改查、交互提问
+│   │   ├── main.js       # 子命令实现
+│   │   └── prompt.js     # 行输入 / 隐藏口令输入（TTY 与管道两种模式）
+│   ├── gui/
+│   │   └── app.py        # tkinter 配置窗口（读写同一份 config.json）
 │   ├── mcp/              # MCP 适配层：复用上面的工具，只换协议与配置来源
-│   │   ├── config.js     # JSON 配置读取（--config / DSH_SSH_CONFIG / ~/.dsh-ssh/config.json）
+│   │   ├── config.js     # JSON 配置读取（--config / DSH_SSH_CONFIG / 程序同目录 config.json）
+│   │   ├── store.js      # 读写与修改主机条目（原子写、字段顺序、保留未知键）
 │   │   ├── tools.js      # 插件工具对象 -> MCP tools/list + content
 │   │   └── server.js     # JSON-RPC 2.0、initialize、tools/*、取消、退出
 │   ├── tools/            # 每个面向模型的工具一个文件

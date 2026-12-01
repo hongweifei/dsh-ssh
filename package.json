@@ -6,6 +6,7 @@
   "type": "module",
   "license": "MIT",
   "bin": {
+    "dsh-ssh": "./cli.js",
     "dsh-ssh-mcp": "./mcp.js"
   },
   "exports": {
@@ -17,7 +18,10 @@
   },
   "files": [
     "index.js",
+    "cli.js",
     "mcp.js",
+    "dsh-ssh",
+    "dsh-ssh.cmd",
     "dsh-ssh-mcp",
     "dsh-ssh-mcp.cmd",
     "client.js",
