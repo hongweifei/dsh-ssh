@@ -30,6 +30,7 @@ import { spawn } from 'node:child_process'
 import { decodeOutput } from './encoding.js'
 import { commonArgs, destinationOf } from './openssh.js'
 import { killChild } from './process.js'
+import { isTransientConnectionFailure } from './retry.js'
 
 /** How long the remote shell may take to announce readiness. */
 const READY_TIMEOUT_MS = 25_000
@@ -160,6 +161,8 @@ class ShellSession {
     this.openBuffer = Buffer.alloc(0)
     this.openStderr = []
     this.liveCarry = Buffer.alloc(0)
+    /** Why the shell ended, so a later call can explain itself honestly. */
+    this.closeReason = ''
     this.readySettle = undefined
     this.readyFail = undefined
   }
@@ -208,6 +211,7 @@ class ShellSession {
         const reason =
           `session closed (ssh exit=${code ?? -1}${signal ? ` signal=${signal}` : ''})` +
           (detail === '' ? '' : `: ${detail}`)
+        if (this.closeReason === '') this.closeReason = detail === '' ? reason : detail
         if (this.mode === 'opening' && this.readyFail !== undefined) {
           this.readyFail(new SessionUnavailable(reason))
         }
@@ -379,7 +383,10 @@ class ShellSession {
 
   execute(command, { timeoutMs, signal, onChunk }) {
     if (this.closed || this.child === undefined) {
-      const lost = new SessionLost('session is closed')
+      // Say why the shell went away instead of a bare "closed": the useful part
+      // is usually the ssh error that ended it.
+      const why = this.closeReason === '' ? '' : `: ${this.closeReason}`
+      const lost = new SessionLost(`session is already closed${why}`)
       // Nothing was sent yet, so the manager may safely retry on a new shell.
       lost.beforeSend = true
       return Promise.reject(lost)
@@ -473,6 +480,7 @@ class ShellSession {
   kill(reason = 'closed') {
     if (this.closed) return
     this.closed = true
+    if (this.closeReason === '') this.closeReason = reason
     clearTimeout(this.idleTimer)
     clearTimeout(this.readyTimer)
     this.failPending(reason)
@@ -506,14 +514,47 @@ export function createSessionManager({ getConfig }) {
   }
 
   /**
+   * Try opening the shell again after a transient connection drop.
+   * @returns the session, or undefined when the retries are exhausted.
+   */
+  async function openWithRetry(config, host, connection, firstError) {
+    const retries = Math.max(0, Math.min(5, config.connectionRetries ?? 0))
+    let lastError = firstError
+    for (let attempt = 1; attempt <= retries; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 400 * attempt))
+      const session = new ShellSession({
+        host,
+        connection,
+        sshPath: config.sshPath,
+        encoding: config.remoteEncoding,
+        maxOutputBytes: config.maxOutputBytes,
+        idleMs: config.sessionIdleMs,
+        onClosed: (closed) => {
+          const current = sessions.get(host.name)
+          if (current !== undefined && current.session === closed) sessions.delete(host.name)
+        },
+      })
+      try {
+        await session.start()
+        sessions.set(host.name, { session, signature: signatureOf(host), ready: Promise.resolve() })
+        return session
+      } catch (error) {
+        lastError = error instanceof Error ? error.message : String(error)
+        session.kill('retry failed')
+        if (!isTransientConnectionFailure(lastError)) break
+      }
+    }
+    throw new SessionUnavailable(lastError)
+  }
+
+  /**
    * Register a new shell synchronously and start it in the background.
    *
    * Registering before `await start()` is what stops two concurrent first
    * calls from each opening their own shell: the second call finds the entry
    * (with its `ready` promise) and waits on it.
    */
-  function createEntry(config, host, connection) {
-    const session = new ShellSession({
+  function createEntry(config, host, connection) {    const session = new ShellSession({
       host,
       connection,
       sshPath: config.sshPath,
@@ -527,13 +568,19 @@ export function createSessionManager({ getConfig }) {
     })
     const entry = { session, signature: signatureOf(host), ready: undefined }
     sessions.set(host.name, entry)
-    entry.ready = session.start().catch((error) => {
+    entry.ready = session.start().catch(async (error) => {
       const current = sessions.get(host.name)
       if (current !== undefined && current.session === session) sessions.delete(host.name)
       session.kill('start failed')
-      throw error instanceof SessionUnavailable
-        ? error
-        : new SessionUnavailable(error instanceof Error ? error.message : String(error))
+      const message = error instanceof Error ? error.message : String(error)
+      // A shell dropped during banner/key exchange is the same random failure a
+      // one-shot connection sees; opening it again usually works, and only a
+      // real failure should push the caller onto the one-shot fallback.
+      if (isTransientConnectionFailure(message)) {
+        const retried = await openWithRetry(config, host, connection, message)
+        if (retried !== undefined) return retried
+      }
+      throw error instanceof SessionUnavailable ? error : new SessionUnavailable(message)
     })
     // A discarded entry may reject before anyone observes it.
     entry.ready.catch(() => {})
@@ -567,8 +614,17 @@ export function createSessionManager({ getConfig }) {
         discard(host.name)
         entry = createEntry(config, host, connection)
         await entry.ready
-        const result = await entry.session.run(command, options)
-        return { ...result, durationMs: Date.now() - startedAt }
+        try {
+          const retried = await entry.session.run(command, options)
+          return { ...retried, durationMs: Date.now() - startedAt }
+        } catch (retryError) {
+          // The retry found a freshly built shell that also closed. Report the
+          // connection reason rather than an internal wording.
+          if (retryError?.beforeSend === true) {
+            throw new SessionUnavailable(`${error.message}; ${retryError.message}`)
+          }
+          throw retryError
+        }
       }
     },
     /** Whether a warm shell exists for this host: '' | 'idle' | 'running'. */

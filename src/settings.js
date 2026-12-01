@@ -89,6 +89,14 @@ export const Config = z.object({
     .default(300_000)
     .volatile()
     .description('常驻 shell 空闲多久后关闭（毫秒；0 表示不自动关闭）'),
+  connectionRetries: z
+    .natural()
+    .default(2)
+    .volatile()
+    .description(
+      '连接在密钥/横幅交换阶段被对端断开时，额外重试几次（0 = 不重试）。' +
+        '这类失败发生在命令执行之前，重试是安全的；常用于 MaxStartups 限流或网络抖动的主机',
+    ),
   scpMode: z
     .union(SCP_MODES.map((mode) => z.const(mode)))
     .default('sftp')

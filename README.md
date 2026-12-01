@@ -45,6 +45,23 @@
 - `ssh_exec` 传 `fresh: true` 可以跳过会话，走一条一次性连接（多行脚本、读 stdin 的
   命令如 `more` / `pause` / `set /p` 用它）。
 
+### 连接抖动与 MaxStartups
+
+SSH 服务端可能在**命令执行之前**就断开连接（`kex_exchange_identification`、
+`Connection closed by …`、`Exceeded MaxStartups`）。这类失败发生在认证之前，远端什么都没
+执行，因此重试是安全的：
+
+- `connectionRetries`（默认 2）控制额外重试次数；只有「连接层失败」且退出码为 255 才重试，
+  远端命令自己的非零退出码**不会**被重试。
+- 单独的 `kex`/`banner` 抖动按 400ms、800ms 退避；`Exceeded MaxStartups`（sshd 未认证连接
+  池被占满）退避更久，因为要等其他会话腾出位置，猛重试只会加剧排队。
+- 失败时结果里会多一段 `--- diagnosis ---`，把已知原因翻译成可操作的提示，例如
+  MaxStartups 对应「调大服务端 MaxStartups 或关闭闲置会话」，而不是只丢一句 ssh 原文。
+- 结果头会标出重试次数（`(retried 2x)`），`attempts` 字段给出实际尝试次数。
+
+实测一台会间歇返回 `Exceeded MaxStartups` 的主机：加索引前 10 次调用成功 4 次，加之后
+成功 9 次；剩余失败会明确告诉你是服务端连接池满了。
+
 限制与代价，用之前值得知道：
 
 - **Windows 会话里命令必须单行**；要串多步就用 `&`，或者 `fresh: true` 跑多行脚本。

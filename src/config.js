@@ -15,6 +15,7 @@ const DEFAULT_COMMAND_TIMEOUT_MS = 60_000
 const DEFAULT_CONNECT_TIMEOUT_SEC = 15
 const DEFAULT_MAX_OUTPUT_BYTES = 64 * 1024
 const DEFAULT_SESSION_IDLE_MS = 300_000
+const DEFAULT_CONNECTION_RETRIES = 2
 /** Expand a leading `~` so paths work without a shell. */
 function expandHome(value) {
   if (typeof value !== 'string' || value === '') return value
@@ -123,6 +124,10 @@ function normalizeConfig(raw) {
       typeof source.sessionIdleMs === 'number' && Number.isFinite(source.sessionIdleMs) && source.sessionIdleMs >= 0
         ? Math.floor(source.sessionIdleMs)
         : DEFAULT_SESSION_IDLE_MS,
+    connectionRetries:
+      typeof source.connectionRetries === 'number' && Number.isFinite(source.connectionRetries) && source.connectionRetries >= 0
+        ? Math.min(10, Math.floor(source.connectionRetries))
+        : DEFAULT_CONNECTION_RETRIES,
     strictHostKeyChecking: strictHostKeyCheckingOf(source.strictHostKeyChecking, 'accept-new'),
     hosts: [],
   }
@@ -175,6 +180,7 @@ export function readConfig(source) {
     remoteEncoding: liveValue(source, 'remoteEncoding'),
     sessionMode: liveValue(source, 'sessionMode'),
     sessionIdleMs: liveValue(source, 'sessionIdleMs'),
+    connectionRetries: liveValue(source, 'connectionRetries'),
     sshPath: liveValue(source, 'sshPath'),
     scpPath: liveValue(source, 'scpPath'),
     strictHostKeyChecking: liveValue(source, 'strictHostKeyChecking'),
@@ -193,6 +199,7 @@ export {
   DEFAULT_CONNECT_TIMEOUT_SEC,
   DEFAULT_MAX_OUTPUT_BYTES,
   DEFAULT_SESSION_IDLE_MS,
+  DEFAULT_CONNECTION_RETRIES,
   expandHome,
   resolveLocal,
   positiveInt,

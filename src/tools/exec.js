@@ -6,6 +6,7 @@ import { commonArgs, destinationOf, requireHost } from '../openssh.js'
 import { startActivity } from '../live.js'
 import { resolveHostOs } from '../remote.js'
 import { runClient } from '../process.js'
+import { diagnoseConnectionFailure, withConnectionRetry } from '../retry.js'
 import { HOST_SCHEMA, asRecord, requireString, textBlock, textOf } from './shared.js'
 
 /** Human-readable note for a stream heading: `truncated, gbk`, `gbk`, or ''. */
@@ -17,11 +18,22 @@ function streamLabel(truncated, encoding) {
 }
 
 function renderExec(value) {
+  const retryNote = value.attempts > 1 ? ` (retried ${value.attempts - 1}x)` : ''
   const lines = [
     `ssh ${value.host} exit=${value.exitCode} via=${value.via}${value.signal === '' ? '' : ` signal=${value.signal}`}` +
-      `${value.timedOut ? ' TIMED OUT' : ''} in ${value.durationMs}ms` +
+      `${value.timedOut ? ' TIMED OUT' : ''} in ${value.durationMs}ms${retryNote}` +
       `${value.sessionReset ? ' (session reset)' : ''}`,
   ]
+  // Falling back to a one-shot connection is visible: otherwise a host that
+  // silently lost its persistent shell looks like it is working as usual.
+  if (value.sessionError !== '') {
+    lines.push(`--- note ---`)
+    lines.push(`常驻会话不可用，已退回一次性连接：${value.sessionError}`)
+  }
+  if (value.diagnosis !== '') {
+    lines.push(`--- diagnosis ---`)
+    lines.push(value.diagnosis)
+  }
   if (value.stdout !== '') {
     const label = streamLabel(value.truncatedStdout, value.stdoutEncoding)
     lines.push(`--- stdout${label === '' ? '' : ` (${label})`} ---`)
@@ -94,6 +106,9 @@ function sshExecTool(getConfig, askpass, live, detector, sessions) {
           'durationMs',
           'timedOut',
           'sessionReset',
+          'attempts',
+          'sessionError',
+          'diagnosis',
         ],
         properties: {
           host: { type: 'string' },
@@ -109,6 +124,9 @@ function sshExecTool(getConfig, askpass, live, detector, sessions) {
           durationMs: { type: 'integer' },
           timedOut: { type: 'boolean' },
           sessionReset: { type: 'boolean' },
+          attempts: { type: 'integer' },
+          sessionError: { type: 'string' },
+          diagnosis: { type: 'string' },
         },
       },
       render: (_args, value) => textBlock(renderExec(value)),
@@ -146,6 +164,7 @@ function sshExecTool(getConfig, askpass, live, detector, sessions) {
       const options = { timeoutMs, signal: exec?.signal, onChunk }
       let result
       let via = 'session'
+      let sessionError
       if (input.fresh !== true && config.sessionMode !== 'off') {
         try {
           result = await sessions.run(host, connection, command, options)
@@ -154,32 +173,55 @@ function sshExecTool(getConfig, askpass, live, detector, sessions) {
             activity.fail(error)
             throw error
           }
-          // The shell could not be opened at all (protocol mismatch, ssh
-          // failure): fall back to a one-shot connection rather than failing.
+          // The shell could not be opened: fall back to a one-shot connection
+          // rather than failing, but keep the reason so the result can say why.
+          sessionError = error instanceof Error ? error.message : String(error)
           via = 'one-shot'
         }
       } else {
         via = 'one-shot'
       }
       if (result === undefined) {
+        // A connection dropped during key/banner exchange is random per attempt
+        // and safe to retry: nothing has run on the remote host yet.
         const argv = [...commonArgs(host, connection.interactive, '-p'), destinationOf(host), command]
-        try {
-          result = await runClient(config.sshPath, argv, {
-            env: connection.env,
-            timeoutMs,
-            signal: exec?.signal,
-            maxOutputBytes: config.maxOutputBytes,
-            encoding: config.remoteEncoding,
-            onChunk,
-          })
-        } catch (error) {
-          activity.fail(error)
-          throw error
+        let lastAttempt
+        const outcome = await withConnectionRetry(
+          async () => {
+            lastAttempt = await runClient(config.sshPath, argv, {
+              env: connection.env,
+              timeoutMs,
+              signal: exec?.signal,
+              maxOutputBytes: config.maxOutputBytes,
+              encoding: config.remoteEncoding,
+              onChunk,
+            })
+            return {
+              ok: lastAttempt.exitCode === 0,
+              detail: `${lastAttempt.stderr}\n${lastAttempt.stdout}`,
+              exitCode: lastAttempt.exitCode,
+            }
+          },
+          { retries: config.connectionRetries, signal: exec?.signal },
+        )
+        result = { ...lastAttempt, attempts: outcome.attempts }
+        if (outcome.attempts > 1) {
+          activity.chunk('stderr', `[dsh-ssh] 连接被对端中断，已重试 ${outcome.attempts - 1} 次`)
         }
       }
       flushLive()
       activity.end(result)
-      return { host: host.name, via, sessionReset: result.sessionReset === true, ...result }
+      // A recognised failure gets a concrete remedy next to the raw ssh output.
+      const diagnosis = result.exitCode === 0 ? '' : diagnoseConnectionFailure(`${result.stderr}\n${result.stdout}`)
+      return {
+        host: host.name,
+        via,
+        sessionReset: result.sessionReset === true,
+        attempts: result.attempts ?? 1,
+        sessionError: sessionError ?? '',
+        diagnosis,
+        ...result,
+      }
     },
     presentCall: (args) => ({
       card: 'terminal',

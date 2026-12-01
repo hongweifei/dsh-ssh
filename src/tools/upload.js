@@ -6,6 +6,7 @@ import { commonArgs, destinationOf, remotePathArgument, requireHost } from '../o
 import { startActivity } from '../live.js'
 import { chmodCommand, resolveHostOs } from '../remote.js'
 import { runClient } from '../process.js'
+import { withConnectionRetry } from '../retry.js'
 import { HOST_SCHEMA, asRecord, requireString, textBlock, transferOutputSchema } from './shared.js'
 
 function sshUploadTool(getConfig, askpass, live, detector) {
@@ -81,17 +82,32 @@ function sshUploadTool(getConfig, askpass, live, detector) {
         localPath,
         `${destinationOf(host)}:${remotePathArgument(config, remotePath)}`,
       ]
-      const result = await runClient(config.scpPath, argv, {
-        env: connection.env,
-        timeoutMs,
-        signal: exec?.signal,
-        maxOutputBytes: config.maxOutputBytes,
-        encoding: config.remoteEncoding,
-        onChunk: (stream, chunk) => activity.chunk(stream, chunk.toString('utf8')),
-      })
+      // scp can be dropped during banner/key exchange too, and a failed
+      // transfer has not written anything, so the same retry policy applies.
+      let scpResult
+      const attemptOutcome = await withConnectionRetry(
+        async () => {
+          scpResult = await runClient(config.scpPath, argv, {
+            env: connection.env,
+            timeoutMs,
+            signal: exec?.signal,
+            maxOutputBytes: config.maxOutputBytes,
+            encoding: config.remoteEncoding,
+            onChunk: (stream, chunk) => activity.chunk(stream, chunk.toString('utf8')),
+          })
+          return {
+            ok: scpResult.exitCode === 0,
+            detail: `${scpResult.stderr}\n${scpResult.stdout}`,
+            exitCode: scpResult.exitCode,
+          }
+        },
+        { retries: config.connectionRetries, signal: exec?.signal },
+      )
+      const result = scpResult
       if (result.exitCode !== 0) {
         activity.fail(new Error(`scp exit ${result.exitCode}`))
-        throw new Error(`ssh_upload failed (scp exit ${result.exitCode}): ${(result.stderr || result.stdout).trim()}`)
+        const attempts = attemptOutcome.attempts > 1 ? `, ${attemptOutcome.attempts} attempts` : ''
+        throw new Error(`ssh_upload failed (scp exit ${result.exitCode}${attempts}): ${(result.stderr || result.stdout).trim()}`)
       }
       activity.end(result)
       const chmod = chmodCommand(host, mode, remotePath)
