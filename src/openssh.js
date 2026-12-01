@@ -49,7 +49,7 @@ function requireHost(config, alias) {
     const known = config.hosts.map((candidate) => candidate.name).join(', ')
     throw new Error(
       `unknown host "${String(alias)}"; configured aliases: ${known === '' ? '(none)' : known}. ` +
-        'Add it under the dsh-ssh entries "hosts" list in the profile cordis.patch.yml, or call ssh_hosts.',
+        'Add it to the dsh-ssh hosts config (the profile patch or the MCP JSON file), or call ssh_hosts.',
     )
   }
   return host

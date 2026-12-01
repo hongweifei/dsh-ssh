@@ -42,7 +42,7 @@ function sshExecTool(getConfig, askpass, live, detector, sessions) {
     description:
       'Run one shell command on a configured remote host over SSH and return its exit code, stdout and stderr. ' +
       "The command runs in that host's login shell with the configured user's privileges, so it can change remote state " +
-      '(files, services, packages); nothing is sandboxed remotely. Each stream is capped by the plugin maxOutputBytes. ' +
+      '(files, services, packages); nothing is sandboxed remotely. Each stream is capped by the configured maxOutputBytes. ' +
       'By default each host keeps one authenticated shell alive, so consecutive calls skip re-authentication and keep ' +
       'the working directory and environment (via=session); pass "fresh": true for an isolated one-shot connection. ' +
       'Output bytes are decoded as UTF-8, falling back to GBK, so a Chinese Windows cmd.exe host reads correctly ' +
@@ -65,7 +65,7 @@ function sshExecTool(getConfig, askpass, live, detector, sessions) {
         timeoutMs: {
           type: 'integer',
           description:
-            'Kill the call after this many milliseconds (defaults to the host or plugin command timeout). ' +
+            'Kill the call after this many milliseconds (defaults to the host or configured command timeout). ' +
             'In a persistent session a timeout also resets the shell: the next call reconnects and loses cd/env state.',
         },
         fresh: {

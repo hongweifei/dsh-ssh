@@ -1,17 +1,22 @@
 /** `ssh_hosts`: the configured host inventory, secrets excluded. */
 import { textBlock } from './shared.js'
-function renderHosts(value) {
+/** Guidance shown when no host is configured; the caller may override it. */
+const PROFILE_HINTS = [
+  'No SSH hosts are configured for this profile.',
+  'Add them under the "dsh-ssh" entry in ~/.dsh/profiles/<profile>/cordis.patch.yml, for example:',
+  '  config:',
+  '    hosts:',
+  '      - name: prod',
+  '        host: example.com',
+  '        username: deploy',
+  '        auth: password',
+  '        passwordEnv: DSH_SSH_PROD_PASSWORD',
+]
+
+function renderHosts(value, hints = PROFILE_HINTS) {
   const lines = []
   if (value.hosts.length === 0) {
-    lines.push('No SSH hosts are configured for this profile.')
-    lines.push('Add them under the "dsh-ssh" entry in ~/.dsh/profiles/<profile>/cordis.patch.yml, for example:')
-    lines.push('  config:')
-    lines.push('    hosts:')
-    lines.push('      - name: prod')
-    lines.push('        host: example.com')
-    lines.push('        username: deploy')
-    lines.push('        auth: password')
-    lines.push('        passwordEnv: DSH_SSH_PROD_PASSWORD')
+    lines.push(...hints)
   } else {
     lines.push(`${value.hosts.length} SSH host${value.hosts.length === 1 ? '' : 's'} configured:`)
     for (const host of value.hosts) {
@@ -24,11 +29,12 @@ function renderHosts(value) {
   for (const warning of value.warnings) lines.push(`warning: ${warning}`)
   return lines.join('\n')
 }
-function sshHostsTool(getConfig, detector, sessions) {
+function sshHostsTool(getConfig, detector, sessions, options = {}) {
+  const hints = options.emptyHint ?? PROFILE_HINTS
   return {
     name: 'ssh_hosts',
     description:
-      'List the SSH hosts this profile may reach through the dsh-ssh plugin: alias, destination, user, authentication kind, operating system and description, and whether a persistent shell is already warm (session). Call it before ssh_exec to learn which aliases exist and what shell each host runs.',
+      'List the SSH hosts these SSH tools may reach: alias, destination, user, authentication kind, operating system and description, and whether a persistent shell is already warm (session). Call it before ssh_exec to learn which aliases exist and what shell each host runs.',
     parameters: { type: 'object', properties: {}, additionalProperties: false },
     output: {
       schema: {
@@ -58,7 +64,7 @@ function sshHostsTool(getConfig, detector, sessions) {
           warnings: { type: 'array', items: { type: 'string' } },
         },
       },
-      render: (_args, value) => textBlock(renderHosts(value)),
+      render: (_args, value) => textBlock(renderHosts(value, hints)),
     },
     isConcurrencySafe: () => true,
     async execute() {

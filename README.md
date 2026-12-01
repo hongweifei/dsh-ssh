@@ -1,8 +1,11 @@
 # dsh-ssh
 
 给 DeepSeek Harness 增加「在远程主机上跑命令 / 传文件」的能力。装一次，之后 Agent 就能用
-`ssh_exec` 之类的工具操作你在配置里点过名的主机。
+`ssh_exec` 之类的工具操作你在配置里点过名的主机。同一套能力也能作为**独立 MCP 服务端**
+给 Claude Desktop、Cursor 等任何支持 MCP 的客户端使用。
 
+- **两种用法**：DSH 插件（Host 工具 + 侧边栏终端 + 设置页）与独立的 MCP stdio 服务端
+  （`mcp.js`），共用同一套会话、编码和工具实现。
 - **零依赖**：不装任何 npm 包，只用 Node 内置模块 + 系统自带的 OpenSSH 客户端
   （`ssh` / `scp`）。Linux、macOS、Windows 10+ 都能跑。
 - **白名单**：只有 `config.hosts` 里声明过的别名能连，别的目的地一律拒绝。
@@ -71,6 +74,95 @@ Windows 中文主机的 `cmd.exe` 把 `dir`、`type` 这类输出按 **GBK（代
 如果某条命令自己切了代码页（例如 `chcp 65001` 后输出 UTF-8），下一次调用的自动判断会
 跟着变，因为解码是每次调用独立做的。
 
+
+## 作为 MCP 服务端（Claude Desktop / Cursor / 其他客户端）
+
+插件依赖 DSH 的 Loader 提供配置和工具上下文，离开 DSH 就用不了。`mcp.js` 把同一套 SSH
+能力按 **MCP stdio** 暴露出来：任何支持 MCP 的客户端都能调用 `ssh_hosts` / `ssh_exec` /
+`ssh_upload` / `ssh_download`。它和插件共用 `src/session.js`、`src/encoding.js`、
+`src/tools/*`，所以常驻会话、GBK 自动解码、超时重置、`fresh` 一次性连接的行为完全一致。
+
+### 启动
+
+```bash
+# 直接跑
+node D:/Projects/dsh-ssh/mcp.js --config C:/Users/me/.dsh-ssh/config.json
+
+# 或 npm link 之后用 bin
+dsh-ssh-mcp --config C:/Users/me/.dsh-ssh/config.json
+```
+
+配置解析顺序：`--config <path>` → `$DSH_SSH_CONFIG` → `~/.dsh-ssh/config.json`。
+文件是 JSON，字段与插件的 `config` 相同；改文件后下一次调用自动生效（按 mtime 重读），
+不用重启 MCP 进程。
+
+```json
+{
+  "hosts": [
+    {
+      "name": "prod",
+      "host": "example.com",
+      "port": 22,
+      "username": "deploy",
+      "os": "linux",
+      "auth": "key",
+      "identityFile": "~/.ssh/id_ed25519"
+    },
+    {
+      "name": "win",
+      "host": "203.0.113.10",
+      "username": "administrator",
+      "os": "windows",
+      "auth": "password",
+      "passwordEnv": "DSH_SSH_WIN_PASSWORD"
+    }
+  ],
+  "commandTimeoutMs": 60000,
+  "connectTimeoutSec": 15,
+  "maxOutputBytes": 65536,
+  "remoteEncoding": "auto",
+  "sessionMode": "auto",
+  "sessionIdleMs": 300000
+}
+```
+
+密码建议走 `passwordEnv`（在客户端配置里给 MCP 进程注入环境变量）或 `passwordFile`；
+直接写 `password` 也能用，但是明文。`hosts`、`auth`、`os`、`extraOptions` 等字段含义与
+插件的配置表完全一致。
+
+### 客户端配置
+
+Claude Desktop（`claude_desktop_config.json`）与 Cursor（`.cursor/mcp.json`）形状相同：
+
+```json
+{
+  "mcpServers": {
+    "dsh-ssh": {
+      "command": "node",
+      "args": ["D:/Projects/dsh-ssh/mcp.js", "--config", "C:/Users/me/.dsh-ssh/config.json"],
+      "env": { "DSH_SSH_WIN_PASSWORD": "..." }
+    }
+  }
+}
+```
+
+Windows 上把 `command` 换成 `node.exe` 的绝对路径更稳（客户端不一定继承 PATH）。
+`dsh-ssh-mcp` 进 PATH 后也可以把 `command` 直接写成它。
+
+### 协议行为
+
+- JSON-RPC 2.0，stdio 换行分帧；stdout 只走协议消息，诊断信息一律进 stderr。
+- 支持 `initialize`（2024-11-05 ~ 2025-06-18，认识客户端版本就原样回显）、`ping`、
+  `tools/list`、`tools/call`，以及 `notifications/initialized`、`notifications/cancelled`
+  （取消会中止对应调用并回收它的 ssh 进程）、`logging/setLevel`。
+- 工具执行失败返回 `isError: true` + 文本，不会因为一条命令失败就把服务进程带下去。
+- `tools/list` 会带 MCP 注解（`readOnlyHint` / `destructiveHint` / `openWorldHint`），
+  客户端可据此决定要不要二次确认。
+- 与插件相同的取舍：同一主机的会话命令串行、Windows 会话只接单行命令、超时重置会话、
+  读 stdin 的命令用 `fresh: true`。
+
+DSH 自己也可以通过 MCP 客户端插件连接这个服务端（`transport: stdio`），此时会多出一套
+`mcp__dsh-ssh__*` 工具；只在 DSH 里用的话，插件本身更直接。
 
 ## 在设置面板里配置（推荐）
 
@@ -237,6 +329,7 @@ Windows 中文主机的 `cmd.exe` 把 `dir`、`type` 这类输出按 **GBK（代
 ```
 dsh-ssh/
 ├── index.js              # Host 入口：name / inject / Config / apply（只做装配）
+├── mcp.js                # 独立 MCP 服务端入口（stdio JSON-RPC）
 ├── client.js             # Client 产物：打包好的单文件，由 build-client.mjs 生成
 ├── build-client.mjs      # 客户端构建脚本（esbuild，把 src/client/ 打成 client.js）
 ├── src/
@@ -249,6 +342,10 @@ dsh-ssh/
 │   ├── openssh.js        # ssh/scp 参数构造、主机查找
 │   ├── live.js           # 内存态实时活动日志（有界环形缓冲 + 订阅）
 │   ├── route.js          # 同源 SSE 端点 /plugins/dsh-ssh/live
+│   ├── mcp/              # MCP 适配层：复用上面的工具，只换协议与配置来源
+│   │   ├── config.js     # JSON 配置读取（--config / DSH_SSH_CONFIG / ~/.dsh-ssh/config.json）
+│   │   ├── tools.js      # 插件工具对象 -> MCP tools/list + content
+│   │   └── server.js     # JSON-RPC 2.0、initialize、tools/*、取消、退出
 │   ├── tools/            # 每个面向模型的工具一个文件
 │   │   ├── hosts.js  exec.js  upload.js  download.js
 │   │   └── shared.js     # 参数校验与渲染小工具

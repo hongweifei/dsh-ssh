@@ -27,7 +27,7 @@ function sshDownloadTool(getConfig, askpass, live, detector) {
         localPath: { type: 'string', description: 'Local destination file; a leading "~" expands to the home directory.' },
         timeoutMs: {
           type: 'integer',
-          description: 'Give up after this many milliseconds (defaults to the host or plugin command timeout); raise it for large files.',
+          description: 'Give up after this many milliseconds (defaults to the host or configured command timeout); raise it for large files.',
         },
       },
     },

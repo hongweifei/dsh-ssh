@@ -31,7 +31,7 @@ function sshUploadTool(getConfig, askpass, live, detector) {
         },
         timeoutMs: {
           type: 'integer',
-          description: 'Give up after this many milliseconds (defaults to the host or plugin command timeout); raise it for large files.',
+          description: 'Give up after this many milliseconds (defaults to the host or configured command timeout); raise it for large files.',
         },
       },
     },
