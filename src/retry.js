@@ -46,6 +46,19 @@ const HINTS = [
       '可在服务端调大 MaxStartups（如 10:30:100），或关掉闲置会话后重试。',
   },
   {
+    pattern: /Permission denied, please try again/i,
+    hint:
+      '口令被服务端拒绝：ssh 已经送出了配置里的密码，但目标账户不认。' +
+      '请在「测试连接」里核对密码；若密码确认无误，则是服务端禁止该账户用密码登录' +
+      '（sshd_config 的 PasswordAuthentication / 该用户已设公钥强制），改用私钥登录。',
+  },
+  {
+    pattern: /Permission denied \(publickey/i,
+    hint:
+      '认证被拒绝：服务端只接受公钥，或提供的公钥不被该账户信任。' +
+      '改用 auth: key 指向正确的私钥，或把公钥写进服务端的 authorized_keys。',
+  },
+  {
     pattern: /Permission denied/i,
     hint: '认证被拒绝：检查账号、密码/私钥，以及该用户是否允许登录。',
   },

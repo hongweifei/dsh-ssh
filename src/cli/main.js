@@ -25,6 +25,7 @@ import { createOsDetector } from '../detect.js'
 import { createSessionManager } from '../session.js'
 import { resolveHostOs } from '../remote.js'
 import { requireHost } from '../openssh.js'
+import { diagnoseConnectionFailure } from '../retry.js'
 import { defaultConfigPath, resolveConfigPath } from '../mcp/config.js'
 import {
   describeHost,
@@ -461,7 +462,12 @@ export async function runCli(argv = process.argv.slice(2)) {
         if (text !== '') process.stdout.write(`${text}\n`)
         return result.exitCode === 0 ? 0 : 1
       } catch (error) {
-        process.stderr.write(`连接失败：${error instanceof Error ? error.message : String(error)}\n`)
+        const message = error instanceof Error ? error.message : String(error)
+        process.stderr.write(`连接失败：${message}\n`)
+        // Turn a recognised failure into an actionable line, so the terminal
+        // shows the remedy next to ssh's own wording.
+        const hint = diagnoseConnectionFailure(message)
+        if (hint !== '') process.stderr.write(`提示：${hint}\n`)
         return 1
       }
     }

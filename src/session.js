@@ -67,6 +67,42 @@ function stripPrompt(text, marker) {
     .join('')
 }
 
+/**
+ * Lines ssh prints while running without a TTY. They are informational and say
+ * nothing about why a connection failed, so they are dropped from a summary that
+ * has to stay readable in a dialog.
+ */
+const SSH_NOISE = [
+  /^Pseudo-terminal will not be allocated/i,
+  /^Warning: Permanently added .* to the list of known hosts/i,
+  /^Warning: identity file .* not accessible/i,
+  /^Authenticated to .* using /i,
+  /^debug\d*: /i,
+]
+
+/**
+ * Turn ssh's stderr into one useful sentence.
+ *
+ * The real reason is usually the last meaningful line (ssh prints the failure
+ * after any warnings), so repeated `Permission denied, please try again.`
+ * attempts collapse into a single statement instead of being repeated.
+ */
+function summarizeSshStderr(raw, limit = 300) {
+  const lines = String(raw ?? '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line !== '')
+    .filter((line) => !SSH_NOISE.some((pattern) => pattern.test(line)))
+  if (lines.length === 0) return ''
+  // Collapse consecutive duplicates ("Permission denied, please try again." x2).
+  const unique = []
+  for (const line of lines) {
+    if (unique.at(-1) !== line) unique.push(line)
+  }
+  const text = unique.join('; ')
+  return text.length <= limit ? text : `${text.slice(0, limit)}…`
+}
+
 /** Raised when the shell went away while a call was running. */
 class SessionLost extends Error {
   constructor(message) {
@@ -233,7 +269,7 @@ class ShellSession {
   }
 
   openStderrText() {
-    return decodeOutput(Buffer.concat(this.openStderr), 'auto').text.replace(/[\r\n]+/g, ' ').trim().slice(0, 300)
+    return summarizeSshStderr(decodeOutput(Buffer.concat(this.openStderr), 'auto').text)
   }
 
   send(text) {
@@ -619,9 +655,12 @@ export function createSessionManager({ getConfig }) {
           return { ...retried, durationMs: Date.now() - startedAt }
         } catch (retryError) {
           // The retry found a freshly built shell that also closed. Report the
-          // connection reason rather than an internal wording.
+          // connection reason once: the first message only says the shell was
+          // already gone, which is an internal detail of the retry.
           if (retryError?.beforeSend === true) {
-            throw new SessionUnavailable(`${error.message}; ${retryError.message}`)
+            const first = error.message.replace(/^session is already closed:?\s*/i, '')
+            const second = retryError.message.replace(/^session is already closed:?\s*/i, '')
+            throw new SessionUnavailable(second === '' || second === first ? first : second)
           }
           throw retryError
         }
@@ -644,4 +683,4 @@ export function createSessionManager({ getConfig }) {
   }
 }
 
-export { ShellSession, SessionUnavailable, SessionLost, DEFAULT_IDLE_MS }
+export { ShellSession, SessionUnavailable, SessionLost, DEFAULT_IDLE_MS, summarizeSshStderr }
