@@ -6,7 +6,7 @@
  * field order, and the file is replaced atomically so a crash never leaves a
  * half-written config behind.
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { normalizeConfig } from '../config.js'
 
@@ -96,15 +96,47 @@ export function readRaw(path) {
 
 /**
  * Write the config file atomically, with stable key order and 2-space indent.
+ *
+ * The temp name is unique per write and cleaned up in `finally`: a fixed name
+ * left behind by an interrupted write would make every later save fail on
+ * Windows with "access denied", because the stale file is what gets renamed.
+ * `renameSync` is retried briefly for the case where another program (editor,
+ * antivirus, indexer) holds the target open for a moment.
  */
 export function writeRaw(path, raw) {
   const hosts = Array.isArray(raw.hosts) ? raw.hosts.map((entry) => orderFields(compact(entry), HOST_FIELDS)) : raw.hosts
   const ordered = orderFields({ ...raw, ...(hosts === undefined ? {} : { hosts }) }, TOP_FIELDS)
   const text = `${JSON.stringify(ordered, null, 2)}\n`
   mkdirSync(dirname(path), { recursive: true })
-  const temporary = `${path}.${process.pid}.tmp`
-  writeFileSync(temporary, text, 'utf8')
-  renameSync(temporary, path)
+  const temporary = `${path}.${process.pid}.${Date.now()}.tmp`
+  try {
+    writeFileSync(temporary, text, 'utf8')
+    let lastError
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      try {
+        renameSync(temporary, path)
+        return
+      } catch (error) {
+        // EPERM/EACCES/EBUSY: the target is momentarily open elsewhere.
+        if (!['EPERM', 'EACCES', 'EBUSY'].includes(error?.code)) throw error
+        lastError = error
+        sleepSync(50 * (attempt + 1))
+      }
+    }
+    throw lastError
+  } finally {
+    try {
+      rmSync(temporary, { force: true })
+    } catch {
+      /* nothing useful to do about a leftover temp file */
+    }
+  }
+}
+
+/** Short blocking pause, used only around a file rename. */
+function sleepSync(ms) {
+  const shared = new SharedArrayBuffer(4)
+  Atomics.wait(new Int32Array(shared), 0, 0, ms)
 }
 
 /** Normalize a raw file for validation and warnings. */

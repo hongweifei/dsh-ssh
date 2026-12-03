@@ -24,6 +24,7 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -117,16 +118,43 @@ def clean_host(entry: dict) -> dict:
 
 
 def write_config(path: Path, data: dict) -> None:
-    """Atomic write with stable key order."""
+    """Write atomically, with a unique temp file and retries for Windows locks.
+
+    A fixed temp name (`config.json.tmp`) is unsafe: if a write is interrupted,
+    the leftover file makes every later save fail with WinError 5, and that is
+    exactly what happened. A per-write unique name cannot collide, and a brief
+    retry covers the case where an editor or antivirus holds the target open.
+    """
     payload = dict(data)
     hosts = payload.get("hosts")
     if isinstance(hosts, list):
         payload["hosts"] = [ordered(clean_host(entry), HOST_FIELDS) for entry in hosts]
     text = json.dumps(ordered(payload, TOP_FIELDS), ensure_ascii=False, indent=2) + "\n"
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(text, encoding="utf-8")
-    os.replace(temporary, path)
+
+    temporary = path.parent / f".{path.name}.{os.getpid()}.{time.time_ns()}.tmp"
+    try:
+        with open(temporary, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        last_error: OSError | None = None
+        for attempt in range(6):
+            try:
+                os.replace(temporary, path)
+                return
+            except PermissionError as error:
+                # Windows refuses the replace while another handle is open
+                # (editor, antivirus scan, file indexer).
+                last_error = error
+                time.sleep(0.05 * (attempt + 1))
+        raise last_error if last_error is not None else OSError("replace failed")
+    finally:
+        # Never leave a temp file behind, whatever the outcome.
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 def secret_source(entry: dict) -> str:
