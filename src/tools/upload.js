@@ -1,5 +1,6 @@
-/** `ssh_upload`: local file to a configured host over scp. */
+/** `ssh_upload`: local file or directory to a configured host. */
 import { statSync } from 'node:fs'
+import { basename, dirname } from 'node:path'
 import { positiveInt, resolveLocal } from '../config.js'
 import { connectionFor } from '../connection.js'
 import { commonArgs, destinationOf, remotePathArgument, requireHost } from '../openssh.js'
@@ -7,13 +8,27 @@ import { startActivity } from '../live.js'
 import { chmodCommand, resolveHostOs } from '../remote.js'
 import { runClient } from '../process.js'
 import { withConnectionRetry } from '../retry.js'
+import {
+  chooseDirectoryTransport,
+  countRemoteEntries,
+  detectTar,
+  makeDirectoryCommand,
+  pipeTar,
+  quoteRemote,
+  runRemoteCommand,
+  tarCreateArgs,
+  tarExtractCommand,
+} from '../transfer.js'
 import { HOST_SCHEMA, asRecord, requireString, textBlock, transferOutputSchema } from './shared.js'
 
-function sshUploadTool(getConfig, askpass, live, detector) {
+function sshUploadTool(getConfig, askpass, live, detector, sessions, tarDetector) {
   return {
     name: 'ssh_upload',
     description:
-      'Copy one local file to a configured remote host with scp. The remote parent directory must already exist. ' +
+      'Copy a local file or directory to a configured remote host with scp. ' +
+      'A directory is streamed as a tar archive and extracted on the host, which keeps permission bits, ' +
+      'empty directories and symlinks; when the host has no tar, scp -r is used instead and the result says so. ' +
+      'The remote parent directory must already exist for a file; for a directory the destination itself is created. ' +
       'Returns the number of bytes sent.',
     parameters: {
       type: 'object',
@@ -21,32 +36,62 @@ function sshUploadTool(getConfig, askpass, live, detector) {
       required: ['host', 'localPath', 'remotePath'],
       properties: {
         host: HOST_SCHEMA,
-        localPath: { type: 'string', description: 'Local source file; a leading "~" expands to the home directory.' },
+        localPath: {
+          type: 'string',
+          description: 'Local source file or directory; a leading "~" expands to the home directory.',
+        },
         remotePath: {
           type: 'string',
-          description: 'Destination path on the remote host. Spaces and quotes are safe: the path is passed through as given.',
+          description:
+            'Destination path on the remote host. Spaces and quotes are safe: the path is passed through as given. ' +
+            'For a directory this is the directory that receives the tree, and it is created when missing.',
+        },
+        chmod: {
+          type: 'string',
+          description:
+            'Optional octal permission bits (for example "644") applied with chmod after copying a file. ' +
+            'Directory trees keep the modes stored in the archive.',
         },
         mode: {
           type: 'string',
-          description: 'Optional octal permission bits (for example "644") applied with chmod after the copy.',
+          enum: ['auto', 'tar', 'scp'],
+          description:
+            'How to move a directory. auto (default) uses tar when the host has it and scp -r otherwise; ' +
+            'tar keeps permission bits, empty directories and symlinks but needs tar on the host; ' +
+            'scp always uses scp -r. Ignored for a single file, which always goes over scp.',
         },
         timeoutMs: {
           type: 'integer',
-          description: 'Give up after this many milliseconds (defaults to the host or configured command timeout); raise it for large files.',
+          description:
+            'Give up after this many milliseconds (defaults to the host or configured command timeout); raise it for large transfers.',
         },
       },
     },
     output: {
-      schema: transferOutputSchema({ mode: { type: 'string' }, modeApplied: { type: 'boolean' } }),
-      render: (_args, value) =>
-        textBlock(
-          `copied ${value.localPath} → ${value.host}:${value.remotePath} (${value.bytes} bytes)` +
-            (value.modeApplied === true
+      schema: transferOutputSchema({
+        kind: { type: 'string', enum: ['file', 'directory'] },
+        method: { type: 'string', enum: ['scp', 'tar', 'scp-r'] },
+        entries: { type: 'integer' },
+        note: { type: 'string' },
+        mode: { type: 'string' },
+        modeApplied: { type: 'boolean' },
+      }),
+      render: (_args, value) => {
+        const what = value.kind === 'directory' ? `${value.entries} entries` : `${value.bytes} bytes`
+        const how = value.method === 'tar' ? 'tar' : value.method === 'scp-r' ? 'scp -r' : 'scp'
+        const mode =
+          value.kind === 'directory'
+            ? '; modes kept from the archive'
+            : value.modeApplied === true
               ? `; mode ${value.mode}`
               : value.mode === ''
-                ? '; mode unchanged'
-                : `; mode ${value.mode} not applied (this host has no permission bits)`),
-        ),
+                ? ''
+                : `; mode ${value.mode} not applied (this host has no permission bits)`
+        return textBlock(
+          `copied ${value.localPath} → ${value.host}:${value.remotePath} (${what}, via ${how})${mode}` +
+            (value.note === '' ? '' : `\nnote: ${value.note}`),
+        )
+      },
     },
     isConcurrencySafe: () => true,
     async execute(args, exec) {
@@ -55,23 +100,38 @@ function sshUploadTool(getConfig, askpass, live, detector) {
       const configured = requireHost(config, requireString(input, 'host', 'ssh_upload'))
       const localPath = resolveLocal(requireString(input, 'localPath', 'ssh_upload'))
       const remotePath = requireString(input, 'remotePath', 'ssh_upload')
-      const mode = input.mode === undefined ? '' : requireString(input, 'mode', 'ssh_upload')
+      const chmod = input.chmod === undefined ? '' : requireString(input, 'chmod', 'ssh_upload')
+      const requestedMode = input.mode === undefined ? undefined : requireString(input, 'mode', 'ssh_upload')
       const timeoutMs = positiveInt(input.timeoutMs, configured.commandTimeoutMs)
-      if (mode !== '' && !/^[0-7]{3,4}$/.test(mode)) {
-        throw new Error(`ssh_upload: "mode" must be octal permission bits such as "644"; got "${mode}"`)
+      if (chmod !== '' && !/^[0-7]{3,4}$/.test(chmod)) {
+        throw new Error(`ssh_upload: "chmod" must be octal permission bits such as "644"; got "${chmod}"`)
       }
+      if (requestedMode !== undefined && !['auto', 'tar', 'scp'].includes(requestedMode)) {
+        throw new Error(`ssh_upload: "mode" must be auto, tar or scp; got "${requestedMode}"`)
+      }
+
       let size
+      let isDirectory
       try {
         const info = statSync(localPath)
-        if (!info.isFile()) throw new Error('not a regular file')
-        size = info.size
+        isDirectory = info.isDirectory()
+        size = isDirectory ? 0 : info.size
       } catch (error) {
         throw new Error(
-          `ssh_upload: cannot read local file ${localPath}: ${error instanceof Error ? error.message : String(error)}`,
+          `ssh_upload: cannot read local path ${localPath}: ${error instanceof Error ? error.message : String(error)}`,
         )
       }
+
       const connection = await connectionFor(configured, askpass)
       const host = await resolveHostOs(config, configured, connection, detector)
+
+      if (isDirectory) {
+        return uploadDirectory({
+          config, host, connection, localPath, remotePath, timeoutMs, exec,
+          live, sessions, tarDetector, requestedMode,
+        })
+      }
+
       const activity = startActivity(live, {
         host: host.name,
         tool: 'ssh_upload',
@@ -110,11 +170,11 @@ function sshUploadTool(getConfig, askpass, live, detector) {
         throw new Error(`ssh_upload failed (scp exit ${result.exitCode}${attempts}): ${(result.stderr || result.stdout).trim()}`)
       }
       activity.end(result)
-      const chmod = chmodCommand(host, mode, remotePath)
-      if (chmod.supported) {
-        const applied = await runClient(
+      const applied = chmodCommand(host, chmod, remotePath)
+      if (applied.supported) {
+        const outcome = await runClient(
           config.sshPath,
-          [...commonArgs(host, connection.interactive, '-p'), destinationOf(host), chmod.command],
+          [...commonArgs(host, connection.interactive, '-p'), destinationOf(host), applied.command],
           {
             env: connection.env,
             timeoutMs,
@@ -123,17 +183,21 @@ function sshUploadTool(getConfig, askpass, live, detector) {
             encoding: config.remoteEncoding,
           },
         )
-        if (applied.exitCode !== 0) {
-          throw new Error(`ssh_upload: copied the file but chmod ${mode} failed: ${(applied.stderr || applied.stdout).trim()}`)
+        if (outcome.exitCode !== 0) {
+          throw new Error(`ssh_upload: copied the file but chmod ${chmod} failed: ${(outcome.stderr || outcome.stdout).trim()}`)
         }
       }
       return {
         host: host.name,
+        kind: 'file',
+        method: 'scp',
         localPath,
         remotePath,
         bytes: size,
-        mode,
-        modeApplied: chmod.supported && mode !== '',
+        entries: 0,
+        note: '',
+        mode: chmod,
+        modeApplied: applied.supported && chmod !== '',
       }
     },
     presentCall: (args) => ({
@@ -142,6 +206,106 @@ function sshUploadTool(getConfig, askpass, live, detector) {
       kind: 'other',
       rawInput: args,
     }),
+  }
+
+  /**
+   * Upload one directory: tar through the persistent shell when the host has it,
+   * otherwise `scp -r`.
+   */
+  async function uploadDirectory({
+    config, host, connection, localPath, remotePath, timeoutMs, exec, live, sessions, tarDetector, requestedMode,
+  }) {
+    const activity = startActivity(live, {
+      host: host.name,
+      tool: 'ssh_upload',
+      detail: `${localPath}/ -> ${remotePath}`,
+    })
+    // An explicit `tar` request is honoured or refused; only `auto` probes.
+    const tarAvailable = requestedMode === 'scp'
+      ? false
+      : await detectTar({ host, connection, config, sessions, detector: tarDetector })
+    const choice = chooseDirectoryTransport(requestedMode, config.dirTransfer, tarAvailable)
+
+    const report = (result) => {
+      if (result.exitCode !== 0) {
+        activity.fail(new Error(result.stderr || 'transfer failed'))
+        throw new Error(`ssh_upload failed (${choice.useTar ? 'tar' : 'scp -r'}): ${(result.stderr || result.stdout).trim()}`)
+      }
+      activity.end(result)
+    }
+
+    if (choice.useTar) {
+      // The archive holds the directory itself, and it is extracted into the
+      // destination so the tree lands as `<remotePath>/<name>`.
+      const parent = dirname(localPath)
+      const entry = basename(localPath)
+      const prepared = await pipeTar({
+        config,
+        host,
+        connection,
+        localArgs: tarCreateArgs(parent, entry),
+        remoteCommand: `${makeDirectoryCommand(host, remotePath)} && ${tarExtractCommand(host, remotePath)}`,
+        timeoutMs,
+        signal: exec?.signal,
+        onChunk: (stream, chunk) => activity.chunk(stream, chunk.toString('utf8')),
+      })
+      report(prepared)
+      const entries = await countRemoteEntries({
+        config, host, connection, sessions, remotePath, timeoutMs, signal: exec?.signal,
+      })
+      return {
+        host: host.name,
+        kind: 'directory',
+        method: 'tar',
+        localPath,
+        remotePath,
+        bytes: 0,
+        entries,
+        note: '',
+        mode: '',
+        modeApplied: false,
+      }
+    }
+
+    // Fallback: scp -r. The destination is created first so scp does not decide
+    // the layout itself, and the directory itself is copied (not its contents)
+    // so the result matches the tar path: `<remotePath>/<name>`.
+    const prepared = await runRemoteCommand({
+      config, host, connection, sessions, command: makeDirectoryCommand(host, remotePath), timeoutMs, signal: exec?.signal,
+    })
+    if (prepared.exitCode !== 0) {
+      activity.fail(new Error(prepared.stderr || prepared.stdout))
+      throw new Error(`ssh_upload: cannot create ${remotePath}: ${(prepared.stderr || prepared.stdout).trim()}`)
+    }
+    const argv = [
+      ...commonArgs(host, connection.interactive, '-P'),
+      '-r',
+      localPath,
+      `${destinationOf(host)}:${remotePathArgument(config, remotePath)}/`,
+    ]
+    const result = await runClient(config.scpPath, argv, {
+      env: connection.env,
+      timeoutMs,
+      signal: exec?.signal,
+      maxOutputBytes: config.maxOutputBytes,
+      encoding: config.remoteEncoding,
+      onChunk: (stream, chunk) => activity.chunk(stream, chunk.toString('utf8')),
+    })
+    report(result)
+    return {
+      host: host.name,
+      kind: 'directory',
+      method: 'scp-r',
+      localPath,
+      remotePath,
+      bytes: 0,
+      entries: await countRemoteEntries({
+        config, host, connection, sessions, remotePath, timeoutMs, signal: exec?.signal,
+      }),
+      note: choice.reason,
+      mode: '',
+      modeApplied: false,
+    }
   }
 }
 

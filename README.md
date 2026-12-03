@@ -18,12 +18,12 @@
 
 ## 工具
 
-| 工具             | 作用                                        | 关键参数                                                     |
-| -------------- | ----------------------------------------- | -------------------------------------------------------- |
-| `ssh_hosts`    | 列出本 profile 允许的主机与认证方式                    | 无                                                        |
-| `ssh_exec`     | 在主机上执行一条命令，返回 exit code / stdout / stderr | `host`, `command`, `timeoutMs?`, `fresh?`                 |
-| `ssh_upload`   | 本地文件 → 远端（scp）                            | `host`, `localPath`, `remotePath`, `mode?`, `timeoutMs?` |
-| `ssh_download` | 远端文件 → 本地（scp，自动建本地目录）                    | `host`, `remotePath`, `localPath`, `timeoutMs?`          |
+| 工具             | 作用                                        | 关键参数                                                                          |
+| -------------- | ----------------------------------------- | ----------------------------------------------------------------------------- |
+| `ssh_hosts`    | 列出本 profile 允许的主机与认证方式                    | 无                                                                             |
+| `ssh_exec`     | 在主机上执行一条命令，返回 exit code / stdout / stderr | `host`, `command`, `timeoutMs?`, `fresh?`                                     |
+| `ssh_upload`   | 本地文件或目录 → 远端                             | `host`, `localPath`, `remotePath`, `mode?`, `chmod?`, `timeoutMs?`             |
+| `ssh_download` | 远端文件或目录 → 本地（自动建本地目录）                     | `host`, `remotePath`, `localPath`, `mode?`, `timeoutMs?`                      |
 
 单条流输出默认截断到 `maxOutputBytes`（64 KiB），截断会在结果里明确标出。
 
@@ -415,12 +415,35 @@ DSH 自己也可以通过 MCP 客户端插件连接这个服务端（`transport:
 - **命令语法**：`ssh_exec` 的命令原样交给远端 shell，所以 Windows 主机要写 cmd.exe 的命令
   （`dir`、`echo %USERNAME%`、`type a.txt`），Linux 与 macOS 主机写 POSIX 命令（`ls`、`echo $USER`、
   `cat a.txt`）。`&&` 三边都支持。`ssh_hosts` 会返回每台主机的 `os`，据此选语法。
-- **权限位**：Windows 没有 POSIX 权限位，`ssh_upload` 传 `mode` 时会跳过 chmod，并在结果里
+- **权限位**：Windows 没有 POSIX 权限位，`ssh_upload` 传 `chmod` 时会跳过 chmod，并在结果里
   如实写明「未应用（该主机没有权限位）」，而不是执行一条必然失败的 `chmod`。Linux 与 macOS 都有
   权限位，`chmod` 照常执行（`--` 是 POSIX 的结束选项标记，GNU coreutils 与 BSD `chmod` 都接受）。
 
 远端路径在 Windows 主机上按 SFTP 路径解释，`C:/Users/name/file.txt`、`C:\Users\name\file.txt`
 与相对路径都可用。
+
+### 目录传输：tar 优先，scp -r 兜底
+
+`ssh_upload` 与 `ssh_download` 都支持目录。模型可以在每次调用时用 `mode` 决定方式：
+
+| `mode`  | 行为                                                          |
+| ------- | ----------------------------------------------------------- |
+| `auto`  | 默认。主机有 tar 就用 tar，没有就用 `scp -r`，并在结果的 `note` 里说明退回了什么          |
+| `tar`   | 始终用 tar 管道；主机没有 tar 时退回 `scp -r`，同样写明                        |
+| `scp`   | 始终用 `scp -r`，不探测 tar                                        |
+
+两种方式的落点完全一致：上传到 `/data/x` 得到 `/data/x/<目录名>/…`，下载到本地 `D:\x` 得到
+`D:\x\<目录名>\…`。单文件始终走 scp，`mode` 对它无影响。
+
+tar 路径保留权限位、空目录、符号链接和含空格/中文的名字；`scp -r` 会丢掉空目录与权限位，这是回退
+时结果里会提示的原因。
+
+**中文文件名必须用 pax 格式**。这是实测踩到的坑：GNU tar 归档里存的是原始字节，Windows 的 bsdtar
+解包时按本地代码页解释，`中文.txt` 会变成 `涓枃.txt`。加上 `--format=pax` 后归档内声明 UTF-8，
+两侧都能正确还原。bsdtar 与 GNU tar 都支持该格式，所以两端固定使用。
+
+全局配置项 `dirTransfer`（`auto` / `tar` / `scp`）给不带 `mode` 的调用提供默认值，`tarPath` 可指定
+本地 tar 可执行文件。
 
 ### scpMode：远端路径怎么交给 scp
 

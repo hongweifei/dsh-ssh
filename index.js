@@ -28,6 +28,7 @@ import { createOsDetector } from './src/detect.js'
 import { createLiveLog } from './src/live.js'
 import { liveRoute } from './src/route.js'
 import { createSessionManager } from './src/session.js'
+import { createTarDetector } from './src/transfer.js'
 import { sshDownloadTool } from './src/tools/download.js'
 import { sshExecTool } from './src/tools/exec.js'
 import { sshHostsTool } from './src/tools/hosts.js'
@@ -60,14 +61,16 @@ export function apply(ctx, raw) {
   const live = createLiveLog()
   const detector = createOsDetector()
   const sessions = createSessionManager({ getConfig })
+  // One tar probe per host per process, shared by both transfer directions.
+  const tarDetector = createTarDetector()
   ctx.effect(() => askpass.cleanup)
   ctx.effect(() => () => sessions.closeAll())
   ctx.effect(() => {
     const disposers = [
       ctx.tools.register(sshHostsTool(getConfig, detector, sessions)),
       ctx.tools.register(sshExecTool(getConfig, askpass, live, detector, sessions)),
-      ctx.tools.register(sshUploadTool(getConfig, askpass, live, detector)),
-      ctx.tools.register(sshDownloadTool(getConfig, askpass, live, detector)),
+      ctx.tools.register(sshUploadTool(getConfig, askpass, live, detector, sessions, tarDetector)),
+      ctx.tools.register(sshDownloadTool(getConfig, askpass, live, detector, sessions, tarDetector)),
     ]
     return () => {
       for (const dispose of disposers) dispose()

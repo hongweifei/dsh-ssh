@@ -11,6 +11,7 @@ const SCP_MODES = new Set(['sftp', 'legacy'])
 const OS_KINDS = new Set(['auto', 'linux', 'macos', 'windows'])
 const ENCODING_KINDS = new Set(['auto', 'utf8', 'gbk'])
 const SESSION_MODES = new Set(['auto', 'off'])
+const DIR_MODES = new Set(['auto', 'tar', 'scp'])
 const DEFAULT_COMMAND_TIMEOUT_MS = 60_000
 const DEFAULT_CONNECT_TIMEOUT_SEC = 15
 const DEFAULT_MAX_OUTPUT_BYTES = 64 * 1024
@@ -128,6 +129,8 @@ function normalizeConfig(raw) {
       typeof source.connectionRetries === 'number' && Number.isFinite(source.connectionRetries) && source.connectionRetries >= 0
         ? Math.min(10, Math.floor(source.connectionRetries))
         : DEFAULT_CONNECTION_RETRIES,
+    dirTransfer: DIR_MODES.has(source.dirTransfer) ? source.dirTransfer : 'auto',
+    tarPath: optionalString(source.tarPath) ?? 'tar',
     strictHostKeyChecking: strictHostKeyCheckingOf(source.strictHostKeyChecking, 'accept-new'),
     hosts: [],
   }
@@ -181,6 +184,8 @@ export function readConfig(source) {
     sessionMode: liveValue(source, 'sessionMode'),
     sessionIdleMs: liveValue(source, 'sessionIdleMs'),
     connectionRetries: liveValue(source, 'connectionRetries'),
+    dirTransfer: liveValue(source, 'dirTransfer'),
+    tarPath: liveValue(source, 'tarPath'),
     sshPath: liveValue(source, 'sshPath'),
     scpPath: liveValue(source, 'scpPath'),
     strictHostKeyChecking: liveValue(source, 'strictHostKeyChecking'),
@@ -195,6 +200,7 @@ export {
   OS_KINDS,
   ENCODING_KINDS,
   SESSION_MODES,
+  DIR_MODES,
   DEFAULT_COMMAND_TIMEOUT_MS,
   DEFAULT_CONNECT_TIMEOUT_SEC,
   DEFAULT_MAX_OUTPUT_BYTES,

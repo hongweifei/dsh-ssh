@@ -15,6 +15,7 @@ const STRICT_KINDS = ['accept-new', 'yes', 'no', 'ask']
 const SCP_MODES = ['sftp', 'legacy']
 const ENCODING_KINDS = ['auto', 'utf8', 'gbk']
 const SESSION_MODES = ['auto', 'off']
+const DIR_MODES = ['auto', 'tar', 'scp']
 
 /** One allow-listed remote host. */
 const Host = z.object({
@@ -97,6 +98,15 @@ export const Config = z.object({
       '连接在密钥/横幅交换阶段被对端断开时，额外重试几次（0 = 不重试）。' +
         '这类失败发生在命令执行之前，重试是安全的；常用于 MaxStartups 限流或网络抖动的主机',
     ),
+  dirTransfer: z
+    .union(DIR_MODES.map((mode) => z.const(mode)))
+    .default('auto')
+    .volatile()
+    .description(
+      '复制目录时的方式：auto（默认，远端有 tar 就用 tar，否则回退 scp -r）、' +
+        'tar（始终用 tar 管道，保留权限位与空目录）、scp（始终用 scp -r）',
+    ),
+  tarPath: z.string().default('tar').volatile().description('本地 tar 可执行文件路径'),
   scpMode: z
     .union(SCP_MODES.map((mode) => z.const(mode)))
     .default('sftp')

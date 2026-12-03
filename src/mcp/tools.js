@@ -17,6 +17,7 @@ import { sshDownloadTool } from '../tools/download.js'
 import { sshExecTool } from '../tools/exec.js'
 import { sshHostsTool } from '../tools/hosts.js'
 import { sshUploadTool } from '../tools/upload.js'
+import { createTarDetector } from '../transfer.js'
 
 /**
  * Hints MCP clients use to decide whether a call needs confirmation. They are
@@ -35,6 +36,7 @@ const ANNOTATIONS = {
  */
 export function createMcpTools({ getConfig, askpass, detector, sessions, configPath }) {
   const live = undefined
+  const tarDetector = createTarDetector()
   const emptyHint = [
     `No SSH hosts are configured in ${configPath}.`,
     'Add them to that JSON file (the same shape as an entry in the plugin config), for example:',
@@ -50,8 +52,8 @@ export function createMcpTools({ getConfig, askpass, detector, sessions, configP
   const instances = [
     sshHostsTool(getConfig, detector, sessions, { emptyHint }),
     sshExecTool(getConfig, askpass, live, detector, sessions),
-    sshUploadTool(getConfig, askpass, live, detector),
-    sshDownloadTool(getConfig, askpass, live, detector),
+    sshUploadTool(getConfig, askpass, live, detector, sessions, tarDetector),
+    sshDownloadTool(getConfig, askpass, live, detector, sessions, tarDetector),
   ]
   const byName = new Map(instances.map((tool) => [tool.name, tool]))
 
