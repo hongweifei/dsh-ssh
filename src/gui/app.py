@@ -240,29 +240,29 @@ def tail_text(path: Path, limit: int = 20000) -> str:
 DIALOG_SINK = None
 
 
-def _record(kind: str, title: str, message: str, default: bool = False) -> bool:
+def _show(kind: str, title: str, message: str, parent, default: bool = False) -> bool:
     if DIALOG_SINK is not None:
         DIALOG_SINK.append({"kind": kind, "title": title, "message": str(message)})
         return default
     if kind == "error":
-        messagebox.showerror(title, message)
+        messagebox.showerror(title, message, parent=parent)
     elif kind == "info":
-        messagebox.showinfo(title, message)
+        messagebox.showinfo(title, message, parent=parent)
     else:
-        return messagebox.askyesno(title, message)
+        return messagebox.askyesno(title, message, parent=parent)
     return default
 
 
-def show_error(title: str, message: str) -> None:
-    _record("error", title, message)
+def show_error(title: str, message: str, parent=None) -> None:
+    _show("error", title, message, parent)
 
 
-def show_info(title: str, message: str) -> None:
-    _record("info", title, message)
+def show_info(title: str, message: str, parent=None) -> None:
+    _show("info", title, message, parent)
 
 
-def ask_yes(title: str, message: str) -> bool:
-    return _record("question", title, message, default=True)
+def ask_yes(title: str, message: str, parent=None) -> bool:
+    return _show("question", title, message, parent, default=True)
 
 
 # --------------------------------------------------------------------------

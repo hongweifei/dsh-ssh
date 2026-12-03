@@ -4,3 +4,4 @@ config.local.json
 serve.json
 serve.log
 __pycache__/
+run-tool.mjs
