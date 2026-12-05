@@ -80,13 +80,16 @@ function killChild(child) {
  * @returns exit code, signal, stdout, stderr, truncation flags and duration.
  */
 function runClient(command, args, options) {
-  const { env, timeoutMs, signal, maxOutputBytes, onChunk, encoding = 'auto' } = options
+  const { env, timeoutMs, signal, maxOutputBytes, onChunk, encoding = 'auto', stdinText } = options
+  const needsStdin = typeof stdinText === 'string'
   return new Promise((settle, fail) => {
     let child
     try {
       child = spawn(command, args, {
         env,
-        stdio: ['ignore', 'pipe', 'pipe'],
+        // An elevated command feeds its sudo password through stdin; ssh forwards
+        // it to the remote command. Everything else keeps stdin closed.
+        stdio: [needsStdin ? 'pipe' : 'ignore', 'pipe', 'pipe'],
         windowsHide: true,
         // A separate process group lets us reap ProxyCommand children and
         // keeps the client away from the harness terminal.
@@ -95,6 +98,11 @@ function runClient(command, args, options) {
     } catch (error) {
       fail(new Error(`cannot start "${command}": ${error instanceof Error ? error.message : String(error)}`))
       return
+    }
+    if (needsStdin && child.stdin !== undefined) {
+      // Close after writing so sudo sees EOF rather than waiting for more.
+      child.stdin.on('error', () => {})
+      child.stdin.end(stdinText)
     }
     const startedAt = Date.now()
     const stdout = createCollector(maxOutputBytes)

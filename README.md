@@ -21,7 +21,7 @@
 | 工具             | 作用                                        | 关键参数                                                                          |
 | -------------- | ----------------------------------------- | ----------------------------------------------------------------------------- |
 | `ssh_hosts`    | 列出本 profile 允许的主机与认证方式                    | 无                                                                             |
-| `ssh_exec`     | 在主机上执行一条命令，返回 exit code / stdout / stderr | `host`, `command`, `timeoutMs?`, `fresh?`                                     |
+| `ssh_exec`     | 在主机上执行一条命令，返回 exit code / stdout / stderr | `host`, `command`, `timeoutMs?`, `fresh?`, `sudo?`                              |
 | `ssh_upload`   | 本地文件或目录 → 远端                             | `host`, `localPath`, `remotePath`, `mode?`, `chmod?`, `timeoutMs?`             |
 | `ssh_download` | 远端文件或目录 → 本地（自动建本地目录）                     | `host`, `remotePath`, `localPath`, `mode?`, `timeoutMs?`                      |
 
@@ -44,6 +44,24 @@
 - 会话空闲 `sessionIdleMs`（默认 5 分钟）后自动关闭；插件卸载时全部关闭。
 - `ssh_exec` 传 `fresh: true` 可以跳过会话，走一条一次性连接（多行脚本、读 stdin 的
   命令如 `more` / `pause` / `set /p` 用它）。
+
+### 提权：`ssh_exec` 的 `sudo` 参数
+
+Linux 与 macOS 主机上，`ssh_exec` 传 `sudo: true` 即以 root 执行这条命令：
+
+```json
+{ "host": "5090服务器", "command": "systemctl restart nginx", "sudo": true }
+```
+
+- 密码来源按优先级：`sudoPasswordEnv` → `sudoPasswordFile` → 主机登录 `password`。
+- 密码**只经 ssh 的 stdin** 交给 `sudo -S`，不进入命令行、`ps`、侧边栏或调用记录；输出里
+  万一出现该密码会被替换成 `[redacted]`。
+- 提权调用固定走一次性连接（`via=one-shot`）。常驻会话的 shell 与 sudo 会争抢同一个输入
+  流，把密码放在会话里发送会让 shell 读走秘密、sudo 读走后续命令，实测会得到 `exit=127`。
+- 命令交给 `sh -c` 执行，所以 `exit`、`cd` 只影响该子 shell，不会关掉主机上的会话。
+- Windows 主机传 `sudo: true` 会直接报错：那里的账户本身已是提权的 administrator，再提权需要
+  交互式 UAC 确认，无法在无界面 SSH 会话里完成。
+- 结果头会标 `[root]`，失败时给出具体原因（密码被拒 / 不在 sudoers / 需要密码但未配置）。
 
 ### 连接抖动与 MaxStartups
 

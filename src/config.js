@@ -99,6 +99,10 @@ function normalizeHost(entry, index, config, warnings, seen) {
     password: optionalString(entry.password),
     passwordEnv: optionalString(entry.passwordEnv),
     passwordFile: optionalString(entry.passwordFile),
+    // Optional separate secret for sudo. Without these the login password is
+    // reused, which suits the common single-password host.
+    sudoPasswordEnv: optionalString(entry.sudoPasswordEnv),
+    sudoPasswordFile: optionalString(entry.sudoPasswordFile),
     knownHostsFile: optionalString(entry.knownHostsFile),
     strictHostKeyChecking: strictHostKeyCheckingOf(entry.strictHostKeyChecking, config.strictHostKeyChecking),
     extraOptions,

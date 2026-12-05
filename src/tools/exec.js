@@ -7,6 +7,7 @@ import { startActivity } from '../live.js'
 import { resolveHostOs } from '../remote.js'
 import { runClient } from '../process.js'
 import { diagnoseConnectionFailure, withConnectionRetry } from '../retry.js'
+import { diagnoseSudo, elevateCommand, redact, resolveSudoPassword } from '../sudo.js'
 import { HOST_SCHEMA, asRecord, requireString, textBlock, textOf } from './shared.js'
 
 /** Human-readable note for a stream heading: `truncated, gbk`, `gbk`, or ''. */
@@ -22,7 +23,8 @@ function renderExec(value) {
   const lines = [
     `ssh ${value.host} exit=${value.exitCode} via=${value.via}${value.signal === '' ? '' : ` signal=${value.signal}`}` +
       `${value.timedOut ? ' TIMED OUT' : ''} in ${value.durationMs}ms${retryNote}` +
-      `${value.sessionReset ? ' (session reset)' : ''}`,
+      `${value.sessionReset ? ' (session reset)' : ''}` +
+      `${value.elevated ? ' [root]' : ''}`,
   ]
   // Falling back to a one-shot connection is visible: otherwise a host that
   // silently lost its persistent shell looks like it is working as usual.
@@ -33,8 +35,7 @@ function renderExec(value) {
   if (value.diagnosis !== '') {
     lines.push(`--- diagnosis ---`)
     lines.push(value.diagnosis)
-  }
-  if (value.stdout !== '') {
+  }  if (value.stdout !== '') {
     const label = streamLabel(value.truncatedStdout, value.stdoutEncoding)
     lines.push(`--- stdout${label === '' ? '' : ` (${label})`} ---`)
     lines.push(value.stdout.replace(/\n$/, ''))
@@ -86,6 +87,14 @@ function sshExecTool(getConfig, askpass, live, detector, sessions) {
             'Open a one-shot ssh connection for this call instead of using the persistent shell. ' +
             'Use it for multi-line scripts or for commands that read stdin (more, pause, set /p).',
         },
+        sudo: {
+          type: 'boolean',
+          description:
+            'Run the command as root through sudo. Linux and macOS only: the stored password (or sudoPasswordEnv/' +
+            'sudoPasswordFile) is fed to sudo over stdin, so it never appears in the command text. ' +
+            'Requesting it on a Windows host is an error, because raising privileges there needs an interactive ' +
+            'UAC prompt. Use it for package installs, service management, or writes outside the login user\'s files.',
+        },
       },
     },
     output: {
@@ -109,6 +118,7 @@ function sshExecTool(getConfig, askpass, live, detector, sessions) {
           'attempts',
           'sessionError',
           'diagnosis',
+          'elevated',
         ],
         properties: {
           host: { type: 'string' },
@@ -127,6 +137,7 @@ function sshExecTool(getConfig, askpass, live, detector, sessions) {
           attempts: { type: 'integer' },
           sessionError: { type: 'string' },
           diagnosis: { type: 'string' },
+          elevated: { type: 'boolean' },
         },
       },
       render: (_args, value) => textBlock(renderExec(value)),
@@ -136,14 +147,26 @@ function sshExecTool(getConfig, askpass, live, detector, sessions) {
       const { config } = getConfig()
       const input = asRecord(args, 'ssh_exec')
       const configured = requireHost(config, requireString(input, 'host', 'ssh_exec'))
-      const command = requireString(input, 'command', 'ssh_exec')
+      const rawCommand = requireString(input, 'command', 'ssh_exec')
       const timeoutMs = positiveInt(input.timeoutMs, configured.commandTimeoutMs)
       const connection = await connectionFor(configured, askpass)
       const host = await resolveHostOs(config, configured, connection, detector)
+      // Elevation is a Linux/macOS concept here: Windows hosts already log in as
+      // an elevated administrator, and UAC cannot be answered without a desktop.
+      const wantsSudo = input.sudo === true
+      if (wantsSudo && host.os === 'windows') {
+        throw new Error(
+          'ssh_exec: "sudo" is not available on a Windows host. The configured account already runs with the ' +
+            'privileges of its login, and raising them further needs an interactive UAC prompt.',
+        )
+      }
+      const sudoPassword = wantsSudo ? resolveSudoPassword(configured) : { password: '', source: '' }
+      const elevation = wantsSudo ? elevateCommand(rawCommand, sudoPassword.password) : undefined
+      const command = elevation === undefined ? rawCommand : elevation.command
       const activity = startActivity(live, {
         host: host.name,
         tool: 'ssh_exec',
-        detail: command,
+        detail: wantsSudo ? `[sudo] ${rawCommand}` : rawCommand,
       })
       // Live chunks are decoded incrementally with the same rules as the final
       // result, so the sidebar never shows a permanent replacement-character burst.
@@ -161,11 +184,16 @@ function sshExecTool(getConfig, askpass, live, detector, sessions) {
           if (text !== '') activity.chunk(stream, text)
         }
       }
+      // An elevated command carries its sudo secret on ssh's stdin, which only a
+      // one-shot connection provides: a persistent shell reads its next command
+      // from that same stream, so the two would consume each other's input.
       const options = { timeoutMs, signal: exec?.signal, onChunk }
       let result
       let via = 'session'
       let sessionError
-      if (input.fresh !== true && config.sessionMode !== 'off') {
+      if (wantsSudo) {
+        via = 'one-shot'
+      } else if (input.fresh !== true && config.sessionMode !== 'off') {
         try {
           result = await sessions.run(host, connection, command, options)
         } catch (error) {
@@ -195,6 +223,8 @@ function sshExecTool(getConfig, askpass, live, detector, sessions) {
               maxOutputBytes: config.maxOutputBytes,
               encoding: config.remoteEncoding,
               onChunk,
+              // The sudo secret for an elevated run; a retry re-sends it.
+              stdinText: elevation?.stdin ?? null,
             })
             return {
               ok: lastAttempt.exitCode === 0,
@@ -211,16 +241,26 @@ function sshExecTool(getConfig, askpass, live, detector, sessions) {
       }
       flushLive()
       activity.end(result)
-      // A recognised failure gets a concrete remedy next to the raw ssh output.
-      const diagnosis = result.exitCode === 0 ? '' : diagnoseConnectionFailure(`${result.stderr}\n${result.stdout}`)
+      // Strip the sudo secret from anything the command printed, then explain a
+      // failed elevation with the reason an operator can act on.
+      const safe = {
+        ...result,
+        stdout: redact(result.stdout, sudoPassword.password),
+        stderr: redact(result.stderr, sudoPassword.password),
+      }
+      const diagnosis = safe.exitCode === 0
+        ? ''
+        : (wantsSudo ? diagnoseSudo({ passwordSource: sudoPassword.source }, safe) : '') ||
+          diagnoseConnectionFailure(`${safe.stderr}\n${safe.stdout}`)
       return {
         host: host.name,
         via,
-        sessionReset: result.sessionReset === true,
-        attempts: result.attempts ?? 1,
+        sessionReset: safe.sessionReset === true,
+        attempts: safe.attempts ?? 1,
         sessionError: sessionError ?? '',
         diagnosis,
-        ...result,
+        elevated: wantsSudo,
+        ...safe,
       }
     },
     presentCall: (args) => ({
