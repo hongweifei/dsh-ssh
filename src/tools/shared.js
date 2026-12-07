@@ -17,7 +17,9 @@ function requireString(args, field, toolName) {
 
 const HOST_SCHEMA = {
   type: 'string',
-  description: 'Alias of a configured host (dsh-ssh plugin config or MCP JSON config); call ssh_hosts to list them.',
+  description:
+    'Alias of a configured host, as listed by ssh_hosts; this is the entry name in the plugin or MCP config, ' +
+    'not the hostname.',
 }
 
 function textBlock(text) {

@@ -251,7 +251,19 @@ class ShellSession {
         if (this.mode === 'opening' && this.readyFail !== undefined) {
           this.readyFail(new SessionUnavailable(reason))
         }
-        this.failPending(reason)
+        // A running call means the shell died mid-command. When the exit code is
+        // the command's own (`exit 4`, `logout`, or an application that replaces
+        // the shell), say so: "session closed" makes an intentional exit look
+        // like a connection fault, and the next call simply reconnects.
+        const active = this.active
+        const terminated = active !== undefined && !active.settled && code !== null && code !== undefined
+        this.failPending(
+          terminated
+            ? `the command ended the persistent shell (exit=${code}); ` +
+                'this usually means it ran "exit"/"logout" or replaced the shell. ' +
+                'The next call opens a fresh shell; pass "fresh": true to run it in isolation next time'
+            : reason,
+        )
         this.onClosed?.(this)
       })
       this.readySettle = resolve

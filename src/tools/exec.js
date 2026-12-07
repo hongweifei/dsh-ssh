@@ -53,16 +53,20 @@ function sshExecTool(getConfig, askpass, live, detector, sessions) {
   return {
     name: 'ssh_exec',
     description:
-      'Run one shell command on a configured remote host over SSH and return its exit code, stdout and stderr. ' +
-      "The command runs in that host's login shell with the configured user's privileges, so it can change remote state " +
-      '(files, services, packages); nothing is sandboxed remotely. Each stream is capped by the configured maxOutputBytes. ' +
-      'By default each host keeps one authenticated shell alive, so consecutive calls skip re-authentication and keep ' +
-      'the working directory and environment (via=session); pass "fresh": true for an isolated one-shot connection. ' +
-      'Output bytes are decoded as UTF-8, falling back to GBK, so a Chinese Windows cmd.exe host reads correctly ' +
-      'without running chcp. Success is exitCode 0: OpenSSH may still print informational warnings on stderr. ' +
-      'Check the host\'s "os" in ssh_hosts first: a linux or macos host runs a POSIX shell, ' +
-      'a windows host runs cmd.exe (use Windows commands and %VARIABLE% syntax there). ' +
-      'Use ssh_hosts to list the allowed aliases.',
+      'Run one shell command on a configured remote host over SSH. Returns exit code, stdout and stderr. ' +
+      'The command runs in the login shell of the configured account, so it can change remote state (files, ' +
+      'services, packages); nothing is sandboxed on the remote side. ' +
+      'Check the os field from ssh_hosts before writing a command: linux and macos use a POSIX shell, ' +
+      'windows uses cmd.exe (use %VARIABLE% rather than $VARIABLE, and join steps with "&"). ' +
+      'By default consecutive calls reuse one authenticated shell per host, which keeps cd and exported ' +
+      'variables between calls and skips re-authentication. Pass "fresh": true when that shared state is ' +
+      'unwanted, or when the command is multi-line or reads stdin (more, pause, set /p). ' +
+      'Output is decoded as UTF-8 with a GBK fallback, so a Chinese Windows host reads correctly without ' +
+      'chcp. Each stream is capped by maxOutputBytes and a truncated stream is labelled as such. ' +
+      'A non-zero exit code is this tool succeeding at reporting a failed command, not a tool error: read ' +
+      'exitCode before assuming the command worked. OpenSSH itself may print informational lines on stderr. ' +
+      'A connection dropped before the command ran is retried automatically; the result then reports ' +
+      'attempts > 1. A recognised failure carries a "diagnosis" line explaining the cause and the remedy.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -72,28 +76,38 @@ function sshExecTool(getConfig, askpass, live, detector, sessions) {
         command: {
           type: 'string',
           description:
-            'Command line handed to the remote login shell; pipes, redirection, quoting and && work as in a shell. ' +
-            'In a Windows session it must be one line (join steps with "&"); multi-line commands need "fresh": true.',
+            'Command line handed to the remote login shell. Pipes, redirection, quoting and "&&" behave as in a ' +
+            'normal shell. In a persistent Windows session it must be one line, because the session frames calls ' +
+            'by newline: join steps with "&", or pass "fresh": true to send a multi-line script. ' +
+            'A command that ends the shell itself (exit, logout, exec of another program) or that is stopped ' +
+            'by a shell built-in ends the persistent session: the result then names that reason and the next ' +
+            'call opens a fresh shell, so prefer "fresh": true for such a command.',
         },
         timeoutMs: {
           type: 'integer',
           description:
-            'Kill the call after this many milliseconds (defaults to the host or configured command timeout). ' +
-            'In a persistent session a timeout also resets the shell: the next call reconnects and loses cd/env state.',
+            'Kill the call after this many milliseconds; defaults to the host or global command timeout. ' +
+            'A global default that is too low for a slow build or install is the usual cause of a timeout, ' +
+            'so raise it for those. In a persistent session a timeout also discards the shell, so the next ' +
+            'call reconnects and loses its cd and exported variables.',
         },
         fresh: {
           type: 'boolean',
           description:
-            'Open a one-shot ssh connection for this call instead of using the persistent shell. ' +
-            'Use it for multi-line scripts or for commands that read stdin (more, pause, set /p).',
+            'Use a one-shot connection for this call instead of the persistent shell. Use it for multi-line ' +
+            'scripts, for commands that read stdin (more, pause, set /p), for an isolated working directory, ' +
+            'or when the persistent shell may be in an unknown state after an interrupted command. Costs one ' +
+            'authentication round trip, so it is not needed for ordinary single commands.',
         },
         sudo: {
           type: 'boolean',
           description:
-            'Run the command as root through sudo. Linux and macOS only: the stored password (or sudoPasswordEnv/' +
-            'sudoPasswordFile) is fed to sudo over stdin, so it never appears in the command text. ' +
-            'Requesting it on a Windows host is an error, because raising privileges there needs an interactive ' +
-            'UAC prompt. Use it for package installs, service management, or writes outside the login user\'s files.',
+            'Run the command as root on a linux or macos host. Use it for package installs, service ' +
+            'management, writes outside the login user\'s home, or reading a root-only path. The stored ' +
+            'password is fed to sudo over stdin, never on the command line, so it does not appear in the ' +
+            'command text, the process list or any transcript. This implies a one-shot connection. On a ' +
+            'windows host it fails: that account already runs elevated, and raising it further needs an ' +
+            'interactive UAC prompt that a headless session cannot answer.',
         },
       },
     },

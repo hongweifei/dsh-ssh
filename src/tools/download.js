@@ -29,10 +29,15 @@ function sshDownloadTool(getConfig, askpass, live, detector, sessions, tarDetect
   return {
     name: 'ssh_download',
     description:
-      'Copy a file or directory from a configured remote host to the local machine with scp, creating local parent ' +
-      'directories. A directory is streamed back as a tar archive and extracted locally, which keeps permission bits, ' +
-      'empty directories and symlinks; when the host has no tar, scp -r is used instead and the result says so. ' +
-      'Returns the number of bytes written.',
+      'Copy a file or directory from a configured remote host to the local machine. ' +
+      'A directory is streamed back as a tar archive and extracted locally, which preserves permission bits, ' +
+      'empty directories, symlinks and names with spaces or non-ASCII characters; the local destination is ' +
+      'created when missing, and the tree lands as <localPath>/<directory name>/. ' +
+      'When the host has no tar, scp -r is used instead: the files still arrive but empty directories and ' +
+      'modes may be lost, and the result says which transport ran and what that cost. ' +
+      'A single file goes over scp and its local parent directories are created automatically. ' +
+      'Read the result rather than assuming the path: it reports what was written, including the entry count ' +
+      'for a directory and a note when the transport was downgraded.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -41,26 +46,33 @@ function sshDownloadTool(getConfig, askpass, live, detector, sessions, tarDetect
         host: HOST_SCHEMA,
         remotePath: {
           type: 'string',
-          description: 'Source path on the remote host. Spaces and quotes are safe: the path is passed through as given.',
+          description:
+            'Source on the remote host; spaces and quotes are safe because the path is passed through as given. ' +
+            'Use absolute paths: a relative one resolves against the login directory of the configured account. ' +
+            'Whether it names a file or a directory is detected on the host, so the same call works for both.',
         },
         localPath: {
           type: 'string',
           description:
-            'Local destination. A leading "~" expands to the home directory. ' +
-            'For a directory this is the directory that receives the tree, and it is created when missing.',
+            'Local destination, as an absolute path or one with a leading "~". For a file this is the file to ' +
+            'write and its parent directories are created. For a directory this is the local directory that ' +
+            'receives the tree: it is created when missing, and the copied folder appears inside it, so localPath ' +
+            '"D:/work" with remote folder "logs" lands as "D:/work/logs".',
         },
         mode: {
           type: 'string',
           enum: ['auto', 'tar', 'scp'],
           description:
-            'How to move a directory. auto (default) uses tar when the host has it and scp -r otherwise; ' +
-            'tar keeps permission bits, empty directories and symlinks but needs tar on the host; ' +
-            'scp always uses scp -r. Ignored for a single file, which always goes over scp.',
+            'Transport for a directory. auto (the default) uses tar when the host has it and scp -r otherwise; ' +
+            'tar preserves modes, empty directories and symlinks but needs tar on the host; scp forces scp -r ' +
+            'even when tar exists, for a host where tar is installed but behaves unexpectedly. ' +
+            'Ignored for a single file, which always goes over scp.',
         },
         timeoutMs: {
           type: 'integer',
           description:
-            'Give up after this many milliseconds (defaults to the host or configured command timeout); raise it for large transfers.',
+            'Give up after this many milliseconds; defaults to the host or global command timeout. ' +
+            'Raise it for a large tree or a slow link, since the default is sized for one command, not a transfer.',
         },
       },
     },

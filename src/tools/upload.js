@@ -25,11 +25,15 @@ function sshUploadTool(getConfig, askpass, live, detector, sessions, tarDetector
   return {
     name: 'ssh_upload',
     description:
-      'Copy a local file or directory to a configured remote host with scp. ' +
-      'A directory is streamed as a tar archive and extracted on the host, which keeps permission bits, ' +
-      'empty directories and symlinks; when the host has no tar, scp -r is used instead and the result says so. ' +
-      'The remote parent directory must already exist for a file; for a directory the destination itself is created. ' +
-      'Returns the number of bytes sent.',
+      'Copy a local file or directory to a configured remote host. ' +
+      'A single file goes over scp and needs its remote parent directory to exist already. ' +
+      'A directory is streamed as a tar archive and extracted on the host, which preserves permission bits, ' +
+      'empty directories, symlinks and names with spaces or non-ASCII characters; the destination is created ' +
+      'when missing, and the tree lands as <remotePath>/<directory name>/. ' +
+      'When the host has no tar, scp -r is used instead: it still copies the files but loses empty ' +
+      'directories and modes, and the result says which transport ran and what that cost. ' +
+      'Prefer this over writing files through ssh_exec: it keeps binary content intact and does not put the ' +
+      'file body into the command line.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -38,32 +42,40 @@ function sshUploadTool(getConfig, askpass, live, detector, sessions, tarDetector
         host: HOST_SCHEMA,
         localPath: {
           type: 'string',
-          description: 'Local source file or directory; a leading "~" expands to the home directory.',
+          description:
+            'Local source file or directory, as an absolute path or one with a leading "~". ' +
+            'The kind is detected from the filesystem, so the same call works for both.',
         },
         remotePath: {
           type: 'string',
           description:
-            'Destination path on the remote host. Spaces and quotes are safe: the path is passed through as given. ' +
-            'For a directory this is the directory that receives the tree, and it is created when missing.',
+            'Destination on the remote host; spaces and quotes are safe because the path is passed through ' +
+            'as given. For a file this includes the file name, and its parent directory must already exist. ' +
+            'For a directory this is the directory that receives the tree: it is created when missing, and the ' +
+            'copied folder appears inside it, so remotePath "/srv/app" with local folder "dist" ends up as ' +
+            '"/srv/app/dist".',
         },
         chmod: {
           type: 'string',
           description:
-            'Optional octal permission bits (for example "644") applied with chmod after copying a file. ' +
-            'Directory trees keep the modes stored in the archive.',
+            'Octal permission bits such as "644" or "755" applied to the copied file. Files only: a directory ' +
+            'tree keeps the modes carried in the archive. On a windows host the mode is skipped and the result ' +
+            'says so, because there are no POSIX permission bits to set.',
         },
         mode: {
           type: 'string',
           enum: ['auto', 'tar', 'scp'],
           description:
-            'How to move a directory. auto (default) uses tar when the host has it and scp -r otherwise; ' +
-            'tar keeps permission bits, empty directories and symlinks but needs tar on the host; ' +
-            'scp always uses scp -r. Ignored for a single file, which always goes over scp.',
+            'Transport for a directory. auto (the default) uses tar when the host has it and scp -r otherwise; ' +
+            'tar preserves modes, empty directories and symlinks but needs tar on the host; scp forces scp -r ' +
+            'even when tar exists, for a host where tar is installed but behaves unexpectedly. ' +
+            'Ignored for a single file, which always goes over scp.',
         },
         timeoutMs: {
           type: 'integer',
           description:
-            'Give up after this many milliseconds (defaults to the host or configured command timeout); raise it for large transfers.',
+            'Give up after this many milliseconds; defaults to the host or global command timeout. ' +
+            'Raise it for a large tree or a slow link, since the default is sized for one command, not a transfer.',
         },
       },
     },

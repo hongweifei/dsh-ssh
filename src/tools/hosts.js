@@ -34,7 +34,11 @@ function sshHostsTool(getConfig, detector, sessions, options = {}) {
   return {
     name: 'ssh_hosts',
     description:
-      'List the SSH hosts these SSH tools may reach: alias, destination, user, authentication kind, operating system and description, and whether a persistent shell is already warm (session). Call it before ssh_exec to learn which aliases exist and what shell each host runs.',
+      'List the SSH hosts these tools can reach: alias, destination, port, user, authentication kind, operating ' +
+      'system, whether a persistent shell is already warm, and any configuration warnings. ' +
+      'Call it first: the os field decides which command syntax ssh_exec needs (POSIX shell on linux and macos, ' +
+      'cmd.exe on windows), and the alias is what every other SSH tool takes as its host argument. ' +
+      'The config file is re-read on every call, so a host added or edited there shows up without a restart.',
     parameters: { type: 'object', properties: {}, additionalProperties: false },
     output: {
       schema: {
