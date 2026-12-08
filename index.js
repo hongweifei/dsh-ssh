@@ -29,6 +29,8 @@ import { createLiveLog } from './src/live.js'
 import { liveRoute } from './src/route.js'
 import { createSessionManager } from './src/session.js'
 import { createTarDetector } from './src/transfer.js'
+import { createTaskWatcher } from './src/watch.js'
+import { readTask } from './src/task.js'
 import { sshDownloadTool } from './src/tools/download.js'
 import { sshExecTool } from './src/tools/exec.js'
 import { sshHostsTool } from './src/tools/hosts.js'
@@ -77,9 +79,28 @@ export function apply(ctx, raw) {
     watchers.add(watcher)
     void watcher.done.finally(() => watchers.delete(watcher))
   }
+  // The periodic checker behind the `watch` parameter. It is the same registry the
+  // MCP server uses, so the parameter means one thing in both entry points: the
+  // findings appear on the next tool result rather than starting a turn.
+  const taskWatcher = createTaskWatcher({
+    readTask: async ({ host, taskId, connection }) => {
+      const { config } = getConfig()
+      const configured = config.hosts.find((entry) => entry.name === host)
+      if (configured === undefined) return { state: 'missing', exitCode: null, pid: null }
+      return readTask({
+        config,
+        host: configured,
+        connection,
+        sessions,
+        id: taskId,
+        timeoutMs: Math.max(15_000, config.commandTimeoutMs),
+      })
+    },
+  })
   ctx.effect(() => askpass.cleanup)
   ctx.effect(() => () => sessions.closeAll())
   ctx.effect(() => () => {
+    taskWatcher.dispose()
     for (const watcher of watchers) watcher.dispose()
     watchers.clear()
   })
@@ -94,6 +115,7 @@ export function apply(ctx, raw) {
           // Resolved per call: the service may activate after this registration,
           // and a value captured here would stay undefined for the whole run.
           resolveSchedule: () => ctx.get('schedule'),
+          watch: taskWatcher,
           track,
         }),
       ),

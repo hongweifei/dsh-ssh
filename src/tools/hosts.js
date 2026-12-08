@@ -1,5 +1,6 @@
 /** `ssh_hosts`: the configured host inventory, secrets excluded. */
 import { textBlock } from './shared.js'
+import { renderFindings } from '../watch.js'
 /** Guidance shown when no host is configured; the caller may override it. */
 const PROFILE_HINTS = [
   'No SSH hosts are configured for this profile.',
@@ -31,8 +32,7 @@ function renderHosts(value, hints = PROFILE_HINTS) {
 }
 function sshHostsTool(getConfig, detector, sessions, options = {}) {
   const hints = options.emptyHint ?? PROFILE_HINTS
-  return {
-    name: 'ssh_hosts',
+  return {    name: 'ssh_hosts',
     description:
       'List the SSH hosts these tools can reach: alias, destination, port, user, authentication kind, operating ' +
       'system, whether a persistent shell is already warm, and any configuration warnings. ' +
@@ -44,7 +44,7 @@ function sshHostsTool(getConfig, detector, sessions, options = {}) {
       schema: {
         type: 'object',
         additionalProperties: false,
-        required: ['hosts', 'warnings'],
+        required: ['hosts', 'warnings', 'findings'],
         properties: {
           hosts: {
             type: 'array',
@@ -66,9 +66,32 @@ function sshHostsTool(getConfig, detector, sessions, options = {}) {
             },
           },
           warnings: { type: 'array', items: { type: 'string' } },
+          findings: {
+            type: 'array',
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              required: ['host', 'taskId', 'command', 'instruction', 'state', 'exitCode'],
+              properties: {
+                host: { type: 'string' },
+                taskId: { type: 'string' },
+                command: { type: 'string' },
+                instruction: { type: 'string' },
+                state: { type: 'string' },
+                exitCode: { type: ['integer', 'null'] },
+              },
+            },
+          },
         },
       },
-      render: (_args, value) => textBlock(renderHosts(value, hints)),
+      render: (_args, value) => {
+        const lines = [renderHosts(value, hints)]
+        // Background tasks that finished since the previous call are reported
+        // here: this is the tool a caller reaches for before acting, so it is the
+        // natural place for news it did not ask for.
+        if (value.findings.length > 0) lines.push(renderFindings(value.findings))
+        return textBlock(lines.join('\n'))
+      },
     },
     isConcurrencySafe: () => true,
     async execute() {
@@ -86,6 +109,9 @@ function sshHostsTool(getConfig, detector, sessions, options = {}) {
           description: host.description,
         })),
         warnings: [...warnings],
+        // Drained here so a finding is reported once, on whichever call comes
+        // first after the task settled.
+        findings: options.drainFindings?.() ?? [],
       }
     },
     presentCall: () => ({ card: 'generic', title: 'ssh_hosts', kind: 'other' }),

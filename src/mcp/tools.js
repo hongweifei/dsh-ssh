@@ -45,31 +45,7 @@ const ANNOTATIONS = {
 }
 
 /**
- * Render the tasks that finished since the previous call.
- *
- * The block is separate from the tool's own output so a caller can tell a fresh
- * finding from the answer it asked for. Each line names the task and its outcome,
- * and says how to read the log, because the caller now needs one more call to see
- * the details.
- */
-function renderFindings(findings) {
-  const lines = ['--- 后台任务已完成 ---']
-  for (const finding of findings) {
-    const outcome =
-      finding.state === 'exited'
-        ? `exit=${finding.exitCode}`
-        : finding.state === 'vanished'
-          ? '进程已消失且没有退出码，结果未知'
-          : '任务记录已不存在'
-    lines.push(`${finding.host} / ${finding.taskId}：${outcome}`)
-    if (finding.command !== '') lines.push(`  命令：${finding.command}`)
-    if (finding.instruction !== '') lines.push(`  待办：${finding.instruction}`)
-    lines.push(`  用 ssh_task_log 读取 ${finding.taskId} 的日志`)
-  }
-  return lines.join('\n')
-}
-
-/**
+ * Build the tool registry for one MCP server instance.
  * @param root0 - config accessor and the shared plugin services.
  */
 export function createMcpTools({ getConfig, askpass, detector, sessions, configPath }) {
@@ -106,7 +82,12 @@ export function createMcpTools({ getConfig, askpass, detector, sessions, configP
     'Use --config or $DSH_SSH_CONFIG to point at another file.',
   ]
   const instances = [
-    sshHostsTool(getConfig, detector, sessions, { emptyHint }),
+    sshHostsTool(getConfig, detector, sessions, {
+      emptyHint,
+      // Findings surface on the tool a caller reaches for first, which is the
+      // only place an out-of-process server can report them.
+      drainFindings: () => watcher.drain(),
+    }),
     sshExecTool(getConfig, askpass, live, detector, sessions),
     sshUploadTool(getConfig, askpass, live, detector, sessions, tarDetector),
     sshDownloadTool(getConfig, askpass, live, detector, sessions, tarDetector),
@@ -152,15 +133,9 @@ export function createMcpTools({ getConfig, askpass, detector, sessions, configP
       }
       const value = await tool.execute(args ?? {}, { signal })
       const rendered = tool.output?.render?.(args ?? {}, value)
-      const content = Array.isArray(rendered) && rendered.length > 0
+      return Array.isArray(rendered) && rendered.length > 0
         ? rendered.map((block) => ({ type: 'text', text: String(block.text ?? '') }))
         : [{ type: 'text', text: JSON.stringify(value, null, 2) }]
-      // Tasks that finished since the previous call are reported here. A server
-      // cannot start a conversation, so this is the point at which a caller can
-      // learn about them: its own next call.
-      const findings = watcher.drain()
-      if (findings.length > 0) content.push({ type: 'text', text: renderFindings(findings) })
-      return content
     },
     /**
      * Run one tool and never throw: protocol errors and tool errors both come

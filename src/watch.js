@@ -137,4 +137,28 @@ export function createTaskWatcher({ readTask, now = () => Date.now() }) {
   }
 }
 
+/**
+ * Render the tasks that finished since the previous call.
+ *
+ * The block stands apart from a tool's own output, so a caller can tell a fresh
+ * finding from the answer it asked for. Each line names the task and its outcome
+ * and says how to read the log, because seeing the details takes one more call.
+ */
+export function renderFindings(findings) {
+  const lines = ['--- 后台任务已完成 ---']
+  for (const finding of findings) {
+    const outcome =
+      finding.state === 'exited'
+        ? `exit=${finding.exitCode}`
+        : finding.state === 'vanished'
+          ? '进程已消失且没有退出码，结果未知'
+          : '任务记录已不存在'
+    lines.push(`${finding.host} / ${finding.taskId}：${outcome}`)
+    if (finding.command !== '') lines.push(`  命令：${finding.command}`)
+    if (finding.instruction !== '') lines.push(`  待办：${finding.instruction}`)
+    lines.push(`  用 ssh_task_log 读取 ${finding.taskId} 的日志`)
+  }
+  return lines.join('\n')
+}
+
 export { MIN_INTERVAL_SEC, MAX_INTERVAL_SEC, MAX_FINDINGS }
