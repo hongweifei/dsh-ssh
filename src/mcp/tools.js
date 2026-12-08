@@ -74,7 +74,13 @@ export function createMcpTools({ getConfig, askpass, detector, sessions, configP
     sshExecTool(getConfig, askpass, live, detector, sessions),
     sshUploadTool(getConfig, askpass, live, detector, sessions, tarDetector),
     sshDownloadTool(getConfig, askpass, live, detector, sessions, tarDetector),
-    sshTaskStartTool(getConfig, askpass, live, detector, sessions, { schedule: undefined, track }),
+    // A standalone MCP server runs outside DSH, so it has no Host services:
+    // `notify` reports that it could not be armed instead of pretending the
+    // callback exists.
+    sshTaskStartTool(getConfig, askpass, live, detector, sessions, {
+      resolveSchedule: () => undefined,
+      track,
+    }),
     sshTaskStatusTool(getConfig, askpass, detector, sessions),
     sshTaskLogTool(getConfig, askpass, detector, sessions),
     sshTaskStopTool(getConfig, askpass, detector, sessions),

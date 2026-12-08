@@ -183,7 +183,9 @@ export function sshTaskStartTool(getConfig, askpass, live, detector, sessions, o
         : armNotification({
             instruction,
             sessionId: exec?.agent?.id,
-            schedule: options.schedule,
+            // Resolved now rather than at registration: a tool registered before
+            // the service activates would otherwise never see it.
+            schedule: options.resolveSchedule?.(),
             intervalSec: positiveInt(input.notifyIntervalSec, 5),
             config,
             host,
@@ -238,8 +240,7 @@ function armNotification({
   }
   if (schedule === undefined) {
     return { instruction, armed: false, reason: 'the Host schedule service is not available in this profile' }
-  }
-  if (typeof sessionId !== 'string' || sessionId === '') {
+  }  if (typeof sessionId !== 'string' || sessionId === '') {
     return { instruction, armed: false, reason: 'this call ran outside a session, so there is no one to notify' }
   }
   const watcher = watchTask({
