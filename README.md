@@ -24,7 +24,7 @@
 | `ssh_exec`         | 在主机上执行一条命令，返回 exit code / stdout / stderr | `host`, `command`, `timeoutMs?`, `fresh?`, `sudo?`, `waitFor?`, `waitSec?`, `waitIntervalSec?` |
 | `ssh_upload`       | 本地文件或目录 → 远端                             | `host`, `localPath`, `remotePath`, `mode?`, `chmod?`, `timeoutMs?`                        |
 | `ssh_download`     | 远端文件或目录 → 本地（自动建本地目录）                     | `host`, `remotePath`, `localPath`, `mode?`, `timeoutMs?`                                 |
-| `ssh_task_start`   | 启动后台任务，立即返回                               | `host`, `id`, `command`, `timeoutMs?`                                                    |
+| `ssh_task_start`   | 启动后台任务，立即返回                               | `host`, `id`, `command`, `notify?`, `notifyIntervalSec?`, `timeoutMs?`                   |
 | `ssh_task_status`  | 查看任务状态；省略 `id` 则列出该主机全部任务                  | `host`, `id?`, `timeoutMs?`                                                              |
 | `ssh_task_log`     | 读取任务日志尾部                                  | `host`, `id`, `lines?`, `timeoutMs?`                                                     |
 | `ssh_task_stop`    | 停止正在运行的任务                                 | `host`, `id`, `timeoutMs?`                                                               |
@@ -95,6 +95,49 @@ flowchart LR
 
 `vanished` 单独存在是为了不把「进程没了」当成成功。停止任务时 POSIX 会向整个进程组发信号，
 避免命令派生的子进程残留。
+
+### 任务结束后回调
+
+`ssh_task_start` 传 `notify` 后，任务结束时会向发起本次调用的会话投递一条消息，从而开始新
+一轮：
+
+```json
+{ "host": "5090服务器", "id": "train", "command": "python train.py",
+  "notify": "汇报训练准确率" }
+```
+
+```mermaid
+sequenceDiagram
+    participant 会话
+    participant 插件
+    participant 主机
+    会话->>插件: ssh_task_start(id, command, notify)
+    插件->>主机: 启动任务
+    插件-->>会话: 已启动
+    loop 每 notifyIntervalSec 秒
+        插件->>主机: 读取任务状态
+    end
+    主机-->>插件: exited, exitCode
+    插件->>会话: 投递消息（说明结果与日志位置）
+    会话->>主机: ssh_task_log 读取日志
+```
+
+检测采用轮询而不是远端反向通知，因为主机没有回到 DSH 的通路。投递走 DSH 自身的
+`schedule` 服务，因此消息会持久化并唤醒 agent，这与别的唤醒机制共用同一条路径。
+
+回调和任务的生命周期不同，必须分清：
+
+| | 任务 | 回调 |
+| --- | --- | --- |
+| 存放在 | 远端主机 | DSH 进程内存 |
+| 能活过 DSH 重启 | 是 | 否 |
+| 失败时 | 状态仍可查 | 收不到通知 |
+
+因此 `notify` 是尽力送达：任务结束而 DSH 没在运行时，不会有通知，但任务状态和日志仍然
+完整。需要可靠结果时用 `ssh_task_status` 主动查询。
+
+三种无法建立回调的情形会如实写明，而不是静默失效：任务没有启动、当前 profile 没有
+`schedule` 服务、调用不在会话中。
 
 ## 常驻会话：免重复认证，保留 cd 与环境变量
 

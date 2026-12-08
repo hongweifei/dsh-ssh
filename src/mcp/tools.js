@@ -49,6 +49,14 @@ const ANNOTATIONS = {
 export function createMcpTools({ getConfig, askpass, detector, sessions, configPath }) {
   const live = undefined
   const tarDetector = createTarDetector()
+  // A watcher started by `notify` belongs to this server instance. The MCP server
+  // has no Host schedule service, so `notify` reports that it could not be armed
+  // rather than pretending the callback exists.
+  const watchers = new Set()
+  const track = (watcher) => {
+    watchers.add(watcher)
+    void watcher.done.finally(() => watchers.delete(watcher))
+  }
   const emptyHint = [
     `No SSH hosts are configured in ${configPath}.`,
     'Add them to that JSON file (the same shape as an entry in the plugin config), for example:',
@@ -66,7 +74,7 @@ export function createMcpTools({ getConfig, askpass, detector, sessions, configP
     sshExecTool(getConfig, askpass, live, detector, sessions),
     sshUploadTool(getConfig, askpass, live, detector, sessions, tarDetector),
     sshDownloadTool(getConfig, askpass, live, detector, sessions, tarDetector),
-    sshTaskStartTool(getConfig, askpass, live, detector, sessions),
+    sshTaskStartTool(getConfig, askpass, live, detector, sessions, { schedule: undefined, track }),
     sshTaskStatusTool(getConfig, askpass, detector, sessions),
     sshTaskLogTool(getConfig, askpass, detector, sessions),
     sshTaskStopTool(getConfig, askpass, detector, sessions),

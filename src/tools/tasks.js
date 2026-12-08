@@ -12,6 +12,7 @@ import { startActivity } from '../live.js'
 import { positiveInt } from '../config.js'
 import { requireHost } from '../openssh.js'
 import { resolveHostOs } from '../remote.js'
+import { deliverToSession, notifyPrompt, watchTask } from '../notify.js'
 import {
   isValidTaskId,
   listTasks,
@@ -67,7 +68,7 @@ async function resolveTarget(getConfig, askpass, detector, args, toolName) {
 }
 
 /** `ssh_task_start`: launch a command that keeps running after the call returns. */
-export function sshTaskStartTool(getConfig, askpass, live, detector, sessions) {
+export function sshTaskStartTool(getConfig, askpass, live, detector, sessions, options = {}) {
   return {
     name: 'ssh_task_start',
     description:
@@ -77,7 +78,8 @@ export function sshTaskStartTool(getConfig, askpass, live, detector, sessions) {
       'State is kept on the host, so a later call can inspect the task even after DSH restarts. ' +
       'The task records its own exit code when it finishes; read it with ssh_task_status. ' +
       'Output goes to a log file that ssh_task_log reads. Use ssh_exec for anything that finishes quickly, ' +
-      'because a task costs a second connection and a status call to collect its result.',
+      'because a task costs a second connection and a status call to collect its result. ' +
+      'Pass "notify" to have the task report back to this conversation when it ends.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -97,7 +99,21 @@ export function sshTaskStartTool(getConfig, askpass, live, detector, sessions) {
             'Command to run, written for the host\'s shell (POSIX on linux and macos, cmd.exe on windows). ' +
             'It runs detached from the connection, with stdin from /dev/null, so it cannot prompt for input.',
         },
-        fresh: { type: 'boolean', description: 'Accepted for symmetry with ssh_exec and ignored: a task always launches over its own connection.' },
+        notify: {
+          type: 'string',
+          description:
+            'Instruction for what to do when the task ends, for example "汇报训练准确率". The plugin polls the ' +
+            'task and, once it finishes, delivers a message into this conversation describing the outcome and ' +
+            'naming the log to read, which starts a new turn. Notification needs DSH to stay running: the task ' +
+            'itself survives a restart, but a task that ends while DSH is down reports nothing. Omit it for a ' +
+            'task you intend to poll with ssh_task_status.',
+        },
+        notifyIntervalSec: {
+          type: 'integer',
+          description:
+            'Seconds between task checks while waiting to notify (default 5, minimum 2). Raise it for a long ' +
+            'task where a few seconds of delay does not matter.',
+        },
         timeoutMs: {
           type: 'integer',
           description:
@@ -110,24 +126,46 @@ export function sshTaskStartTool(getConfig, askpass, live, detector, sessions) {
       schema: {
         type: 'object',
         additionalProperties: false,
-        required: ['host', 'id', 'started', 'command', 'detail'],
+        required: ['host', 'id', 'started', 'command', 'detail', 'notify'],
         properties: {
           host: { type: 'string' },
           id: { type: 'string' },
           started: { type: 'boolean' },
           command: { type: 'string' },
           detail: { type: 'string' },
+          notify: {
+            type: ['object', 'null'],
+            additionalProperties: false,
+            required: ['instruction', 'armed', 'reason'],
+            properties: {
+              instruction: { type: 'string' },
+              armed: { type: 'boolean' },
+              reason: { type: 'string' },
+            },
+          },
         },
       },
-      render: (_args, value) =>
-        textBlock(
-          value.started
-            ? `已在 ${value.host} 上启动后台任务 ${value.id}\n命令：${value.command}\n用 ssh_task_status 查看进度，ssh_task_log 读取输出`
-            : `任务 ${value.id} 未能启动${value.detail === '' ? '' : `：${value.detail}`}`,
-        ),
+      render: (_args, value) => {
+        if (!value.started) {
+          return textBlock(`任务 ${value.id} 未能启动${value.detail === '' ? '' : `：${value.detail}`}`)
+        }
+        const lines = [
+          `已在 ${value.host} 上启动后台任务 ${value.id}`,
+          `命令：${value.command}`,
+          '用 ssh_task_status 查看进度，ssh_task_log 读取输出',
+        ]
+        if (value.notify !== null) {
+          lines.push(
+            value.notify.armed
+              ? `任务结束后会通知本会话：${value.notify.instruction}`
+              : `已请求结束后通知，但未能建立回调：${value.notify.reason}`,
+          )
+        }
+        return textBlock(lines.join('\n'))
+      },
     },
     isConcurrencySafe: () => true,
-    async execute(args) {
+    async execute(args, exec) {
       const input = asRecord(args, 'ssh_task_start')
       const id = requireTaskId(input, 'ssh_task_start')
       const command = requireString(input, 'command', 'ssh_task_start')
@@ -138,12 +176,31 @@ export function sshTaskStartTool(getConfig, askpass, live, detector, sessions) {
       const started = result.exitCode === 0
       if (started) activity.end(result)
       else activity.fail(new Error((result.stderr || result.stdout).trim() || 'launch failed'))
+
+      const instruction = typeof input.notify === 'string' ? input.notify.trim() : ''
+      const notify = instruction === ''
+        ? null
+        : armNotification({
+            instruction,
+            sessionId: exec?.agent?.id,
+            schedule: options.schedule,
+            intervalSec: positiveInt(input.notifyIntervalSec, 5),
+            config,
+            host,
+            connection,
+            sessions,
+            id,
+            command,
+            started,
+            track: options.track,
+          })
       return {
         host: host.name,
         id,
         started,
         command,
         detail: started ? '' : (result.stderr || result.stdout).trim(),
+        notify,
       }
     },
     presentCall: (args) => ({
@@ -152,6 +209,67 @@ export function sshTaskStartTool(getConfig, askpass, live, detector, sessions) {
       description: typeof args?.command === 'string' ? args.command : undefined,
     }),
   }
+}
+
+/**
+ * Arrange the "tell me when it ends" follow-up.
+ *
+ * The watcher is only meaningful for a task that actually started, and only when
+ * the Host offers the schedule service and the call carries a session. Each of
+ * those gaps is reported instead of silently doing nothing, because an agent that
+ * believes it will be called back and never is has no way to notice.
+ */
+function armNotification({
+  instruction,
+  sessionId,
+  schedule,
+  intervalSec,
+  config,
+  host,
+  connection,
+  sessions,
+  id,
+  command,
+  started,
+  track,
+}) {
+  if (!started) {
+    return { instruction, armed: false, reason: 'the task did not start' }
+  }
+  if (schedule === undefined) {
+    return { instruction, armed: false, reason: 'the Host schedule service is not available in this profile' }
+  }
+  if (typeof sessionId !== 'string' || sessionId === '') {
+    return { instruction, armed: false, reason: 'this call ran outside a session, so there is no one to notify' }
+  }
+  const watcher = watchTask({
+    config,
+    host,
+    connection,
+    sessions,
+    id,
+    intervalSec,
+    onSettled: (report) => {
+      const prompt = notifyPrompt({ host: host.name, id, command, report, instruction })
+      void deliverToSession({
+        schedule,
+        sessionId,
+        title: `${host.name} 的任务 ${id} 已结束`,
+        prompt,
+      }).catch(() => {
+        // A delivery that fails after the task finished leaves the task state
+        // readable through ssh_task_status, which is the durable record.
+      })
+    },
+    onError: () => {
+      // A poll failure is not fatal: the next poll retries.
+    },
+  })
+  // The disposer goes to the plugin's teardown rather than into the tool result,
+  // so a reload never leaves a watcher polling a host, and the result stays a
+  // plain description of what was arranged.
+  track?.(watcher)
+  return { instruction, armed: true, reason: '' }
 }
 
 /** `ssh_task_status`: one task's state, or every task on the host. */

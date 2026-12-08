@@ -70,15 +70,30 @@ export function apply(ctx, raw) {
   const sessions = createSessionManager({ getConfig })
   // One tar probe per host per process, shared by both transfer directions.
   const tarDetector = createTarDetector()
+  // Watchers that report a finished task back to the session that started it.
+  // They live as long as the plugin, so a reload stops polling every host.
+  const watchers = new Set()
+  const track = (watcher) => {
+    watchers.add(watcher)
+    void watcher.done.finally(() => watchers.delete(watcher))
+  }
   ctx.effect(() => askpass.cleanup)
   ctx.effect(() => () => sessions.closeAll())
+  ctx.effect(() => () => {
+    for (const watcher of watchers) watcher.dispose()
+    watchers.clear()
+  })
   ctx.effect(() => {
+    // The schedule service delivers a finished task's report into the session
+    // that started it. It is optional: a profile without it still gets the task
+    // tools, and `notify` then reports why it could not be armed.
+    const schedule = ctx.get('schedule')
     const disposers = [
       ctx.tools.register(sshHostsTool(getConfig, detector, sessions)),
       ctx.tools.register(sshExecTool(getConfig, askpass, live, detector, sessions)),
       ctx.tools.register(sshUploadTool(getConfig, askpass, live, detector, sessions, tarDetector)),
       ctx.tools.register(sshDownloadTool(getConfig, askpass, live, detector, sessions, tarDetector)),
-      ctx.tools.register(sshTaskStartTool(getConfig, askpass, live, detector, sessions)),
+      ctx.tools.register(sshTaskStartTool(getConfig, askpass, live, detector, sessions, { schedule, track })),
       ctx.tools.register(sshTaskStatusTool(getConfig, askpass, detector, sessions)),
       ctx.tools.register(sshTaskLogTool(getConfig, askpass, detector, sessions)),
       ctx.tools.register(sshTaskStopTool(getConfig, askpass, detector, sessions)),
