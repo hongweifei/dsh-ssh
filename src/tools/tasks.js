@@ -114,6 +114,20 @@ export function sshTaskStartTool(getConfig, askpass, live, detector, sessions, o
             'Seconds between task checks while waiting to notify (default 5, minimum 2). Raise it for a long ' +
             'task where a few seconds of delay does not matter.',
         },
+        watch: {
+          type: 'boolean',
+          description:
+            'Keep checking this task in the background and report what happened on a later call. Use it when ' +
+            'the client cannot be woken: a standalone MCP server has no way to start a conversation, so the ' +
+            'result arrives appended to whichever tool call comes next, prefixed with "后台任务已完成". ' +
+            'This differs from "notify", which needs a Host that can deliver a message into the session.',
+        },
+        watchIntervalSec: {
+          type: 'integer',
+          description:
+            'Seconds between background checks while watching (default 30, minimum 5, maximum 3600). ' +
+            'A shorter interval finds the end sooner at the cost of more commands on the host.',
+        },
         timeoutMs: {
           type: 'integer',
           description:
@@ -126,7 +140,7 @@ export function sshTaskStartTool(getConfig, askpass, live, detector, sessions, o
       schema: {
         type: 'object',
         additionalProperties: false,
-        required: ['host', 'id', 'started', 'command', 'detail', 'notify'],
+        required: ['host', 'id', 'started', 'command', 'detail', 'notify', 'watch'],
         properties: {
           host: { type: 'string' },
           id: { type: 'string' },
@@ -140,6 +154,15 @@ export function sshTaskStartTool(getConfig, askpass, live, detector, sessions, o
             properties: {
               instruction: { type: 'string' },
               armed: { type: 'boolean' },
+              reason: { type: 'string' },
+            },
+          },
+          watch: {
+            type: ['object', 'null'],
+            additionalProperties: false,
+            required: ['watching', 'reason'],
+            properties: {
+              watching: { type: 'boolean' },
               reason: { type: 'string' },
             },
           },
@@ -159,6 +182,13 @@ export function sshTaskStartTool(getConfig, askpass, live, detector, sessions, o
             value.notify.armed
               ? `任务结束后会通知本会话：${value.notify.instruction}`
               : `已请求结束后通知，但未能建立回调：${value.notify.reason}`,
+          )
+        }
+        if (value.watch !== null) {
+          lines.push(
+            value.watch.watching
+              ? '已在服务端开始周期性检查，任务结束后的结果会附在之后某次调用上'
+              : `已请求周期性检查，但未能开始：${value.watch.reason}`,
           )
         }
         return textBlock(lines.join('\n'))
@@ -196,6 +226,17 @@ export function sshTaskStartTool(getConfig, askpass, live, detector, sessions, o
             started,
             track: options.track,
           })
+      // Periodic checking is the half an out-of-process server can do alone.
+      const watch = input.watch === true && started && options.watch !== undefined
+        ? options.watch.watch({
+            host: host.name,
+            taskId: id,
+            connection,
+            command,
+            instruction,
+            intervalSec: positiveInt(input.watchIntervalSec, 30),
+          })
+        : null
       return {
         host: host.name,
         id,
@@ -203,6 +244,7 @@ export function sshTaskStartTool(getConfig, askpass, live, detector, sessions, o
         command,
         detail: started ? '' : (result.stderr || result.stdout).trim(),
         notify,
+        watch,
       }
     },
     presentCall: (args) => ({

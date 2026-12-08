@@ -25,6 +25,8 @@ import {
 } from '../tools/tasks.js'
 import { sshUploadTool } from '../tools/upload.js'
 import { createTarDetector } from '../transfer.js'
+import { createTaskWatcher } from '../watch.js'
+import { readTask } from '../task.js'
 
 /**
  * Hints MCP clients use to decide whether a call needs confirmation. They are
@@ -43,20 +45,54 @@ const ANNOTATIONS = {
 }
 
 /**
- * Build the tool registry for one MCP server instance.
+ * Render the tasks that finished since the previous call.
+ *
+ * The block is separate from the tool's own output so a caller can tell a fresh
+ * finding from the answer it asked for. Each line names the task and its outcome,
+ * and says how to read the log, because the caller now needs one more call to see
+ * the details.
+ */
+function renderFindings(findings) {
+  const lines = ['--- 后台任务已完成 ---']
+  for (const finding of findings) {
+    const outcome =
+      finding.state === 'exited'
+        ? `exit=${finding.exitCode}`
+        : finding.state === 'vanished'
+          ? '进程已消失且没有退出码，结果未知'
+          : '任务记录已不存在'
+    lines.push(`${finding.host} / ${finding.taskId}：${outcome}`)
+    if (finding.command !== '') lines.push(`  命令：${finding.command}`)
+    if (finding.instruction !== '') lines.push(`  待办：${finding.instruction}`)
+    lines.push(`  用 ssh_task_log 读取 ${finding.taskId} 的日志`)
+  }
+  return lines.join('\n')
+}
+
+/**
  * @param root0 - config accessor and the shared plugin services.
  */
 export function createMcpTools({ getConfig, askpass, detector, sessions, configPath }) {
   const live = undefined
   const tarDetector = createTarDetector()
-  // A watcher started by `notify` belongs to this server instance. The MCP server
-  // has no Host schedule service, so `notify` reports that it could not be armed
-  // rather than pretending the callback exists.
-  const watchers = new Set()
-  const track = (watcher) => {
-    watchers.add(watcher)
-    void watcher.done.finally(() => watchers.delete(watcher))
-  }
+  // A standalone MCP server has no Host schedule service, so it cannot wake the
+  // client. It can keep checking the tasks itself and report what it found on the
+  // next call; the watcher holds those findings until a caller collects them.
+  const watcher = createTaskWatcher({
+    readTask: async ({ host, taskId, connection, command }) => {
+      const { config } = getConfig()
+      const configured = config.hosts.find((entry) => entry.name === host)
+      if (configured === undefined) return { state: 'missing', exitCode: null, pid: null }
+      return readTask({
+        config,
+        host: configured,
+        connection,
+        sessions,
+        id: taskId,
+        timeoutMs: Math.max(15_000, config.commandTimeoutMs),
+      })
+    },
+  })
   const emptyHint = [
     `No SSH hosts are configured in ${configPath}.`,
     'Add them to that JSON file (the same shape as an entry in the plugin config), for example:',
@@ -74,12 +110,12 @@ export function createMcpTools({ getConfig, askpass, detector, sessions, configP
     sshExecTool(getConfig, askpass, live, detector, sessions),
     sshUploadTool(getConfig, askpass, live, detector, sessions, tarDetector),
     sshDownloadTool(getConfig, askpass, live, detector, sessions, tarDetector),
-    // A standalone MCP server runs outside DSH, so it has no Host services:
-    // `notify` reports that it could not be armed instead of pretending the
-    // callback exists.
+    // A standalone MCP server runs outside DSH, so it has no Host services.
+    // `notify` reports that it could not be armed; `watch` starts the periodic
+    // check this process can run on its own.
     sshTaskStartTool(getConfig, askpass, live, detector, sessions, {
       resolveSchedule: () => undefined,
-      track,
+      watch: watcher,
     }),
     sshTaskStatusTool(getConfig, askpass, detector, sessions),
     sshTaskLogTool(getConfig, askpass, detector, sessions),
@@ -119,6 +155,11 @@ export function createMcpTools({ getConfig, askpass, detector, sessions, configP
       const content = Array.isArray(rendered) && rendered.length > 0
         ? rendered.map((block) => ({ type: 'text', text: String(block.text ?? '') }))
         : [{ type: 'text', text: JSON.stringify(value, null, 2) }]
+      // Tasks that finished since the previous call are reported here. A server
+      // cannot start a conversation, so this is the point at which a caller can
+      // learn about them: its own next call.
+      const findings = watcher.drain()
+      if (findings.length > 0) content.push({ type: 'text', text: renderFindings(findings) })
       return content
     },
     /**

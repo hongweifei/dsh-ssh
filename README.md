@@ -24,7 +24,7 @@
 | `ssh_exec`         | 在主机上执行一条命令，返回 exit code / stdout / stderr | `host`, `command`, `timeoutMs?`, `fresh?`, `sudo?`, `waitFor?`, `waitSec?`, `waitIntervalSec?` |
 | `ssh_upload`       | 本地文件或目录 → 远端                             | `host`, `localPath`, `remotePath`, `mode?`, `chmod?`, `timeoutMs?`                        |
 | `ssh_download`     | 远端文件或目录 → 本地（自动建本地目录）                     | `host`, `remotePath`, `localPath`, `mode?`, `timeoutMs?`                                 |
-| `ssh_task_start`   | 启动后台任务，立即返回                               | `host`, `id`, `command`, `notify?`, `notifyIntervalSec?`, `timeoutMs?`                   |
+| `ssh_task_start`   | 启动后台任务，立即返回                               | `host`, `id`, `command`, `notify?`, `notifyIntervalSec?`, `watch?`, `watchIntervalSec?` |
 | `ssh_task_status`  | 查看任务状态；省略 `id` 则列出该主机全部任务                  | `host`, `id?`, `timeoutMs?`                                                              |
 | `ssh_task_log`     | 读取任务日志尾部                                  | `host`, `id`, `lines?`, `timeoutMs?`                                                     |
 | `ssh_task_stop`    | 停止正在运行的任务                                 | `host`, `id`, `timeoutMs?`                                                               |
@@ -138,6 +138,44 @@ sequenceDiagram
 
 三种无法建立回调的情形会如实写明，而不是静默失效：任务没有启动、当前 profile 没有
 `schedule` 服务、调用不在会话中。
+
+### MCP 侧的周期性检查
+
+独立 MCP 服务端运行在 DSH 之外，没有 `schedule` 服务，也无法唤醒客户端：协议里服务端只能
+应答调用，`notifications/message` 只写日志，资源更新通知只让客户端缓存失效。所以 MCP 侧改用
+`watch`：
+
+```json
+{ "host": "5090服务器", "id": "train", "command": "python train.py",
+  "watch": true, "watchIntervalSec": 30 }
+```
+
+服务端在进程内按间隔检查任务，任务结束后把结果放入待办队列；**下一次任意工具调用**会把这些
+结果附在返回内容后面：
+
+```
+--- 后台任务已完成 ---
+5090服务器 / train：exit=0
+  命令：python train.py
+  待办：汇报训练准确率
+  用 ssh_task_log 读取 train 的日志
+```
+
+```mermaid
+flowchart LR
+    启动[ssh_task_start watch] --> 检查[服务端每 N 秒检查]
+    检查 --> 结束{任务结束?}
+    结束 -- 否 --> 检查
+    结束 -- 是 --> 队列[待办队列]
+    队列 --> 下次[下一次工具调用附带结果]
+```
+
+这是主动轮询，而非推送。区别在于发现时刻：`notify` 在任务结束时立刻开始新一轮，`watch` 在
+客户端下次开口时才告知。之所以如此，是因为 MCP 没有服务端发起对话的能力，这一点无法在服务端
+内部绕开。
+
+待办结果只存在于服务端进程内，重启即丢；任务的真实状态始终在主机上，可用 `ssh_task_status`
+随时查询。
 
 ## 常驻会话：免重复认证，保留 cd 与环境变量
 
