@@ -15,7 +15,7 @@
  *   finishes between two status checks still reports its real code.
  */
 import { quoteRemote } from './transfer.js'
-import { runOneShot, runRemoteCommand } from './remote-run.js'
+import { runOneShot } from './remote-run.js'
 
 /** Marker prefix for the single status line; unique enough not to collide. */
 const MARK = '__DSH_TASK__'
@@ -255,13 +255,20 @@ export async function startTask({ config, host, connection, id, command, timeout
   })
 }
 
-/** Read one task's state; one round trip, no memory of previous reads. */
-export async function readTask({ config, host, connection, sessions, id, timeoutMs, signal }) {
-  const result = await runRemoteCommand({
+/**
+ * Read one task's state; one round trip, no memory of previous reads.
+ *
+ * This runs over a one-shot connection on purpose. A persistent shell serializes
+ * every command it is given, so a status check that shared the user's shell would
+ * queue behind whatever long command is already running there — the background
+ * task would look like it blocks the conversation. A fresh connection is a few
+ * hundred milliseconds and never waits.
+ */
+export async function readTask({ config, host, connection, id, timeoutMs, signal }) {
+  const result = await runOneShot({
     config,
     host,
     connection,
-    sessions,
     command: statusCommand(config, host, id),
     timeoutMs,
     signal,
@@ -269,13 +276,12 @@ export async function readTask({ config, host, connection, sessions, id, timeout
   return { ...parseStatus(result.stdout), raw: result }
 }
 
-/** Read a task's log tail. */
-export async function readTaskLog({ config, host, connection, sessions, id, lines, timeoutMs, signal }) {
-  return runRemoteCommand({
+/** Read a task's log tail over its own connection, for the same reason. */
+export async function readTaskLog({ config, host, connection, id, lines, timeoutMs, signal }) {
+  return runOneShot({
     config,
     host,
     connection,
-    sessions,
     command: tailCommand(config, host, id, lines),
     timeoutMs,
     signal,
@@ -283,12 +289,11 @@ export async function readTaskLog({ config, host, connection, sessions, id, line
 }
 
 /** Remove one task's state directory. */
-export async function removeTask({ config, host, connection, sessions, id, timeoutMs, signal }) {
-  return runRemoteCommand({
+export async function removeTask({ config, host, connection, id, timeoutMs, signal }) {
+  return runOneShot({
     config,
     host,
     connection,
-    sessions,
     command: removeCommand(config, host, id),
     timeoutMs,
     signal,
@@ -296,12 +301,11 @@ export async function removeTask({ config, host, connection, sessions, id, timeo
 }
 
 /** List the task ids present on the host. */
-export async function listTasks({ config, host, connection, sessions, timeoutMs, signal }) {
-  const result = await runRemoteCommand({
+export async function listTasks({ config, host, connection, timeoutMs, signal }) {
+  const result = await runOneShot({
     config,
     host,
     connection,
-    sessions,
     command: listCommand(config, host),
     timeoutMs,
     signal,
@@ -314,13 +318,12 @@ export async function listTasks({ config, host, connection, sessions, timeoutMs,
     .filter((line) => isValidTaskId(line))
 }
 
-/** Stop one running task. */
-export async function stopTask({ config, host, connection, sessions, id, timeoutMs, signal }) {
-  return runRemoteCommand({
+/** Stop one running task over its own connection. */
+export async function stopTask({ config, host, connection, id, timeoutMs, signal }) {
+  return runOneShot({
     config,
     host,
     connection,
-    sessions,
     command: stopCommand(config, host, id),
     timeoutMs,
     signal,

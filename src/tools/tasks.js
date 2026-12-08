@@ -68,7 +68,7 @@ async function resolveTarget(getConfig, askpass, detector, args, toolName) {
 }
 
 /** `ssh_task_start`: launch a command that keeps running after the call returns. */
-export function sshTaskStartTool(getConfig, askpass, live, detector, sessions, options = {}) {
+export function sshTaskStartTool(getConfig, askpass, live, detector, options = {}) {
   return {
     name: 'ssh_task_start',
     description:
@@ -220,7 +220,6 @@ export function sshTaskStartTool(getConfig, askpass, live, detector, sessions, o
             config,
             host,
             connection,
-            sessions,
             id,
             command,
             started,
@@ -271,7 +270,6 @@ function armNotification({
   config,
   host,
   connection,
-  sessions,
   id,
   command,
   started,
@@ -282,14 +280,14 @@ function armNotification({
   }
   if (schedule === undefined) {
     return { instruction, armed: false, reason: 'the Host schedule service is not available in this profile' }
-  }  if (typeof sessionId !== 'string' || sessionId === '') {
+  }
+  if (typeof sessionId !== 'string' || sessionId === '') {
     return { instruction, armed: false, reason: 'this call ran outside a session, so there is no one to notify' }
   }
   const watcher = watchTask({
     config,
     host,
     connection,
-    sessions,
     id,
     intervalSec,
     onSettled: (report) => {
@@ -316,7 +314,7 @@ function armNotification({
 }
 
 /** `ssh_task_status`: one task's state, or every task on the host. */
-export function sshTaskStatusTool(getConfig, askpass, detector, sessions) {
+export function sshTaskStatusTool(getConfig, askpass, detector) {
   return {
     name: 'ssh_task_status',
     description:
@@ -373,16 +371,16 @@ export function sshTaskStatusTool(getConfig, askpass, detector, sessions) {
       const { config, host, connection } = await resolveTarget(getConfig, askpass, detector, input, 'ssh_task_status')
       const timeoutMs = positiveInt(input.timeoutMs, config.commandTimeoutMs)
       if (input.id === undefined) {
-        const ids = await listTasks({ config, host, connection, sessions, timeoutMs })
+        const ids = await listTasks({ config, host, connection, timeoutMs })
         const tasks = []
         for (const id of ids) {
-          const report = await readTask({ config, host, connection, sessions, id, timeoutMs })
+          const report = await readTask({ config, host, connection, id, timeoutMs })
           tasks.push({ id, state: report.state, exitCode: report.exitCode, pid: report.pid })
         }
         return { host: host.name, tasks }
       }
       const id = requireTaskId(input, 'ssh_task_status')
-      const report = await readTask({ config, host, connection, sessions, id, timeoutMs })
+      const report = await readTask({ config, host, connection, id, timeoutMs })
       return {
         host: host.name,
         tasks: [{ id, state: report.state, exitCode: report.exitCode, pid: report.pid }],
@@ -398,7 +396,7 @@ export function sshTaskStatusTool(getConfig, askpass, detector, sessions) {
 }
 
 /** `ssh_task_log`: the tail of a task's output. */
-export function sshTaskLogTool(getConfig, askpass, detector, sessions) {
+export function sshTaskLogTool(getConfig, askpass, detector) {
   return {
     name: 'ssh_task_log',
     description:
@@ -439,7 +437,7 @@ export function sshTaskLogTool(getConfig, askpass, detector, sessions) {
       const { config, host, connection } = await resolveTarget(getConfig, askpass, detector, input, 'ssh_task_log')
       const timeoutMs = positiveInt(input.timeoutMs, config.commandTimeoutMs)
       const lines = positiveInt(input.lines, 100)
-      const result = await readTaskLog({ config, host, connection, sessions, id, lines, timeoutMs })
+      const result = await readTaskLog({ config, host, connection, id, lines, timeoutMs })
       return {
         host: host.name,
         id,
@@ -458,7 +456,7 @@ export function sshTaskLogTool(getConfig, askpass, detector, sessions) {
 }
 
 /** `ssh_task_stop`: signal a running task. */
-export function sshTaskStopTool(getConfig, askpass, detector, sessions) {
+export function sshTaskStopTool(getConfig, askpass, detector) {
   return {
     name: 'ssh_task_stop',
     description:
@@ -489,7 +487,7 @@ export function sshTaskStopTool(getConfig, askpass, detector, sessions) {
       const id = requireTaskId(input, 'ssh_task_stop')
       const { config, host, connection } = await resolveTarget(getConfig, askpass, detector, input, 'ssh_task_stop')
       const timeoutMs = positiveInt(input.timeoutMs, config.commandTimeoutMs)
-      const result = await stopTask({ config, host, connection, sessions, id, timeoutMs })
+      const result = await stopTask({ config, host, connection, id, timeoutMs })
       const stopped = /stopped/.test(String(result.stdout ?? ''))
       return { host: host.name, id, stopped, text: '', detail: String(result.stderr ?? '').trim() }
     },
@@ -503,7 +501,7 @@ export function sshTaskStopTool(getConfig, askpass, detector, sessions) {
 }
 
 /** `ssh_task_remove`: delete a task's recorded state and log. */
-export function sshTaskRemoveTool(getConfig, askpass, detector, sessions) {
+export function sshTaskRemoveTool(getConfig, askpass, detector) {
   return {
     name: 'ssh_task_remove',
     description:
@@ -533,7 +531,7 @@ export function sshTaskRemoveTool(getConfig, askpass, detector, sessions) {
       const id = requireTaskId(input, 'ssh_task_remove')
       const { config, host, connection } = await resolveTarget(getConfig, askpass, detector, input, 'ssh_task_remove')
       const timeoutMs = positiveInt(input.timeoutMs, config.commandTimeoutMs)
-      const result = await removeTask({ config, host, connection, sessions, id, timeoutMs })
+      const result = await removeTask({ config, host, connection, id, timeoutMs })
       return { host: host.name, id, text: '', detail: String(result.stderr ?? '').trim() }
     },
     presentCall: (args) => ({

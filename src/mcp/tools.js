@@ -63,7 +63,6 @@ export function createMcpTools({ getConfig, askpass, detector, sessions, configP
         config,
         host: configured,
         connection,
-        sessions,
         id: taskId,
         timeoutMs: Math.max(15_000, config.commandTimeoutMs),
       })
@@ -94,14 +93,14 @@ export function createMcpTools({ getConfig, askpass, detector, sessions, configP
     // A standalone MCP server runs outside DSH, so it has no Host services.
     // `notify` reports that it could not be armed; `watch` starts the periodic
     // check this process can run on its own.
-    sshTaskStartTool(getConfig, askpass, live, detector, sessions, {
+    sshTaskStartTool(getConfig, askpass, live, detector, {
       resolveSchedule: () => undefined,
       watch: watcher,
     }),
-    sshTaskStatusTool(getConfig, askpass, detector, sessions),
-    sshTaskLogTool(getConfig, askpass, detector, sessions),
-    sshTaskStopTool(getConfig, askpass, detector, sessions),
-    sshTaskRemoveTool(getConfig, askpass, detector, sessions),
+    sshTaskStatusTool(getConfig, askpass, detector),
+    sshTaskLogTool(getConfig, askpass, detector),
+    sshTaskStopTool(getConfig, askpass, detector),
+    sshTaskRemoveTool(getConfig, askpass, detector),
   ]
   const byName = new Map(instances.map((tool) => [tool.name, tool]))
 

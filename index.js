@@ -91,7 +91,6 @@ export function apply(ctx, raw) {
         config,
         host: configured,
         connection,
-        sessions,
         id: taskId,
         timeoutMs: Math.max(15_000, config.commandTimeoutMs),
       })
@@ -111,7 +110,7 @@ export function apply(ctx, raw) {
       ctx.tools.register(sshUploadTool(getConfig, askpass, live, detector, sessions, tarDetector)),
       ctx.tools.register(sshDownloadTool(getConfig, askpass, live, detector, sessions, tarDetector)),
       ctx.tools.register(
-        sshTaskStartTool(getConfig, askpass, live, detector, sessions, {
+        sshTaskStartTool(getConfig, askpass, live, detector, {
           // Resolved per call: the service may activate after this registration,
           // and a value captured here would stay undefined for the whole run.
           resolveSchedule: () => ctx.get('schedule'),
@@ -119,10 +118,10 @@ export function apply(ctx, raw) {
           track,
         }),
       ),
-      ctx.tools.register(sshTaskStatusTool(getConfig, askpass, detector, sessions)),
-      ctx.tools.register(sshTaskLogTool(getConfig, askpass, detector, sessions)),
-      ctx.tools.register(sshTaskStopTool(getConfig, askpass, detector, sessions)),
-      ctx.tools.register(sshTaskRemoveTool(getConfig, askpass, detector, sessions)),
+      ctx.tools.register(sshTaskStatusTool(getConfig, askpass, detector)),
+      ctx.tools.register(sshTaskLogTool(getConfig, askpass, detector)),
+      ctx.tools.register(sshTaskStopTool(getConfig, askpass, detector)),
+      ctx.tools.register(sshTaskRemoveTool(getConfig, askpass, detector)),
     ]
     return () => {
       for (const dispose of disposers) dispose()
