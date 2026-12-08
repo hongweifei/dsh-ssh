@@ -25,10 +25,15 @@
 | `ssh_upload`       | 本地文件或目录 → 远端                             | `host`, `localPath`, `remotePath`, `mode?`, `chmod?`, `timeoutMs?`                        |
 | `ssh_download`     | 远端文件或目录 → 本地（自动建本地目录）                     | `host`, `remotePath`, `localPath`, `mode?`, `timeoutMs?`                                 |
 | `ssh_task_start`   | 启动后台任务，立即返回                               | `host`, `id`, `command`, `notify?`, `notifyIntervalSec?`, `watch?`, `watchIntervalSec?` |
-| `ssh_task_status`  | 查看任务状态；省略 `id` 则列出该主机全部任务                  | `host`, `id?`, `timeoutMs?`                                                              |
-| `ssh_task_log`     | 读取任务日志尾部                                  | `host`, `id`, `lines?`, `timeoutMs?`                                                     |
-| `ssh_task_stop`    | 停止正在运行的任务                                 | `host`, `id`, `timeoutMs?`                                                               |
-| `ssh_task_remove`  | 删除任务的记录与日志                                | `host`, `id`, `timeoutMs?`                                                               |
+| `ssh_task_status`  | 查看任务状态；省略 `id` 则列出该主机全部任务                  | `host`, `id?`                                                                             |
+| `ssh_task_log`     | 读取任务日志尾部                                  | `host`, `id`, `lines?`                                                                    |
+| `ssh_task_stop`    | 停止正在运行的任务                                 | `host`, `id`                                                                              |
+| `ssh_task_remove`  | 删除任务的记录与日志                                | `host`, `id`                                                                              |
+
+任务工具没有超时参数：任务一直运行到命令退出或被 `ssh_task_stop` 停止，这正是把它放到后台的意义。
+启动、查询、停止都只花几百毫秒，不需要预算也没有可预算的东西。
+
+参数是严格的：传一个工具不接受的字段会直接报错并列出它接受哪些，而不是悄悄忽略。
 
 单条流输出默认截断到 `maxOutputBytes`（64 KiB），截断会在结果里明确标出。
 

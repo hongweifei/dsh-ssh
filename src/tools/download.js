@@ -95,7 +95,7 @@ function sshDownloadTool(getConfig, askpass, live, detector, sessions, tarDetect
     isConcurrencySafe: () => true,
     async execute(args, exec) {
       const { config } = getConfig()
-      const input = asRecord(args, 'ssh_download')
+      const input = asRecord(args, 'ssh_download', ['host', 'remotePath', 'localPath', 'mode', 'timeoutMs'])
       const configured = requireHost(config, requireString(input, 'host', 'ssh_download'))
       const remotePath = requireString(input, 'remotePath', 'ssh_download')
       const localPath = resolveLocal(requireString(input, 'localPath', 'ssh_download'))

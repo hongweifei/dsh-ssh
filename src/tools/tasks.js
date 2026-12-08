@@ -191,7 +191,7 @@ export function sshTaskStartTool(getConfig, askpass, live, detector, options = {
     },
     isConcurrencySafe: () => true,
     async execute(args, exec) {
-      const input = asRecord(args, 'ssh_task_start')
+      const input = asRecord(args, 'ssh_task_start', ['host', 'id', 'command', 'notify', 'notifyIntervalSec', 'watch', 'watchIntervalSec'])
       const id = requireTaskId(input, 'ssh_task_start')
       const command = requireString(input, 'command', 'ssh_task_start')
       const { config, host, connection } = await resolveTarget(getConfig, askpass, detector, input, 'ssh_task_start')
@@ -361,7 +361,7 @@ export function sshTaskStatusTool(getConfig, askpass, detector) {
     },
     isConcurrencySafe: () => true,
     async execute(args) {
-      const input = asRecord(args, 'ssh_task_status')
+      const input = asRecord(args, 'ssh_task_status', ['host', 'id'])
       const { config, host, connection } = await resolveTarget(getConfig, askpass, detector, input, 'ssh_task_status')
       const timeoutMs = config.commandTimeoutMs
       if (input.id === undefined) {
@@ -422,7 +422,7 @@ export function sshTaskLogTool(getConfig, askpass, detector) {
     },
     isConcurrencySafe: () => true,
     async execute(args) {
-      const input = asRecord(args, 'ssh_task_log')
+      const input = asRecord(args, 'ssh_task_log', ['host', 'id', 'lines'])
       const id = requireTaskId(input, 'ssh_task_log')
       const { config, host, connection } = await resolveTarget(getConfig, askpass, detector, input, 'ssh_task_log')
       const timeoutMs = config.commandTimeoutMs
@@ -469,7 +469,7 @@ export function sshTaskStopTool(getConfig, askpass, detector) {
     },
     isConcurrencySafe: () => true,
     async execute(args) {
-      const input = asRecord(args, 'ssh_task_stop')
+      const input = asRecord(args, 'ssh_task_stop', ['host', 'id'])
       const id = requireTaskId(input, 'ssh_task_stop')
       const { config, host, connection } = await resolveTarget(getConfig, askpass, detector, input, 'ssh_task_stop')
       const timeoutMs = config.commandTimeoutMs
@@ -509,7 +509,7 @@ export function sshTaskRemoveTool(getConfig, askpass, detector) {
     },
     isConcurrencySafe: () => true,
     async execute(args) {
-      const input = asRecord(args, 'ssh_task_remove')
+      const input = asRecord(args, 'ssh_task_remove', ['host', 'id'])
       const id = requireTaskId(input, 'ssh_task_remove')
       const { config, host, connection } = await resolveTarget(getConfig, askpass, detector, input, 'ssh_task_remove')
       const timeoutMs = config.commandTimeoutMs

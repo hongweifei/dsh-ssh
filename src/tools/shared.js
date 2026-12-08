@@ -1,8 +1,28 @@
 /** Small pieces every tool definition shares: argument checks and render helpers. */
 
-function asRecord(args, toolName) {
+/**
+ * Check the argument object itself.
+ *
+ * Unknown fields are rejected rather than ignored: a caller that passes a field
+ * this tool does not have is working from a wrong idea of what it does, and
+ * silently dropping the value hides that. Failing here names the field, which is
+ * what makes the mistake fixable.
+ *
+ * @param args - the raw argument value.
+ * @param toolName - name used in the message.
+ * @param known - fields the tool accepts.
+ */
+function asRecord(args, toolName, known) {
   if (args === null || typeof args !== 'object' || Array.isArray(args)) {
     throw new Error(`${toolName}: arguments must be an object`)
+  }
+  if (known === undefined) return args
+  const unknown = Object.keys(args).filter((key) => !known.includes(key))
+  if (unknown.length > 0) {
+    throw new Error(
+      `${toolName}: unknown argument${unknown.length === 1 ? '' : 's'} ${unknown.map((key) => `"${key}"`).join(', ')}; ` +
+        `this tool accepts ${known.map((key) => `"${key}"`).join(', ')}`,
+    )
   }
   return args
 }

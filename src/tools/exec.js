@@ -205,7 +205,7 @@ function sshExecTool(getConfig, askpass, live, detector, sessions) {
     isConcurrencySafe: () => true,
     async execute(args, exec) {
       const { config } = getConfig()
-      const input = asRecord(args, 'ssh_exec')
+      const input = asRecord(args, 'ssh_exec', ['host', 'command', 'timeoutMs', 'fresh', 'sudo', 'waitFor', 'waitSec', 'waitIntervalSec'])
       const configured = requireHost(config, requireString(input, 'host', 'ssh_exec'))
       const rawCommand = requireString(input, 'command', 'ssh_exec')
       const timeoutMs = positiveInt(input.timeoutMs, configured.commandTimeoutMs)

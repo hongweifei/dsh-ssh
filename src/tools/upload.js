@@ -108,7 +108,7 @@ function sshUploadTool(getConfig, askpass, live, detector, sessions, tarDetector
     isConcurrencySafe: () => true,
     async execute(args, exec) {
       const { config } = getConfig()
-      const input = asRecord(args, 'ssh_upload')
+      const input = asRecord(args, 'ssh_upload', ['host', 'localPath', 'remotePath', 'chmod', 'mode', 'timeoutMs'])
       const configured = requireHost(config, requireString(input, 'host', 'ssh_upload'))
       const localPath = resolveLocal(requireString(input, 'localPath', 'ssh_upload'))
       const remotePath = requireString(input, 'remotePath', 'ssh_upload')
