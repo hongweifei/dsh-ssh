@@ -1,0 +1,385 @@
+/**
+ * Background task tools: start, inspect, read, stop and remove a command that
+ * outlives the call which started it.
+ *
+ * These are separate tools rather than options on `ssh_exec` because a task has
+ * its own lifecycle: it is started once and inspected many times, potentially by
+ * a later session. State lives on the host (see `task.js`), so DSH may restart
+ * between any two calls.
+ */
+import { connectionFor } from '../connection.js'
+import { startActivity } from '../live.js'
+import { positiveInt } from '../config.js'
+import { requireHost } from '../openssh.js'
+import { resolveHostOs } from '../remote.js'
+import {
+  isValidTaskId,
+  listTasks,
+  readTask,
+  readTaskLog,
+  removeTask,
+  startTask,
+  stopTask,
+} from '../task.js'
+import { HOST_SCHEMA, asRecord, requireString, textBlock, transferOutputSchema } from './shared.js'
+
+/** Fields describing one task's state, shared by the tools that report it. */
+const TASK_STATE_SCHEMA = {
+  id: { type: 'string' },
+  state: { type: 'string', enum: ['running', 'exited', 'vanished', 'missing'] },
+  exitCode: { type: ['integer', 'null'] },
+  pid: { type: ['integer', 'null'] },
+}
+
+/** Render one task state for a human. */
+function describeState(value) {
+  switch (value.state) {
+    case 'running':
+      return `任务 ${value.id} 正在运行${value.pid === null ? '' : `（pid ${value.pid}）`}`
+    case 'exited':
+      return `任务 ${value.id} 已结束，exit=${value.exitCode}`
+    case 'vanished':
+      return `任务 ${value.id} 的进程已消失，且没有记录退出码：主机可能重启过，结果未知`
+    default:
+      return `没有任务 ${value.id} 的记录`
+  }
+}
+
+/** Reject an id that could not be used as a directory name. */
+function requireTaskId(args, toolName) {
+  const id = requireString(args, 'id', toolName)
+  if (!isValidTaskId(id)) {
+    throw new Error(
+      `${toolName}: "id" must start with a letter or digit and contain only letters, digits, dot, dash or ` +
+        `underscore (at most 64 characters); got "${id}"`,
+    )
+  }
+  return id
+}
+
+/** Resolve host, connection and operating system in one step. */
+async function resolveTarget(getConfig, askpass, detector, args, toolName) {
+  const { config } = getConfig()
+  const configured = requireHost(config, requireString(args, 'host', toolName))
+  const connection = await connectionFor(configured, askpass)
+  const host = await resolveHostOs(config, configured, connection, detector)
+  return { config, host, connection }
+}
+
+/** `ssh_task_start`: launch a command that keeps running after the call returns. */
+export function sshTaskStartTool(getConfig, askpass, live, detector, sessions) {
+  return {
+    name: 'ssh_task_start',
+    description:
+      'Start a command on a host as a background task and return as soon as the launch is accepted. ' +
+      'The command keeps running after this call ends, and after the SSH connection closes, so it suits a ' +
+      'build, a training run, a long copy or a server that must not be tied to the agent session. ' +
+      'State is kept on the host, so a later call can inspect the task even after DSH restarts. ' +
+      'The task records its own exit code when it finishes; read it with ssh_task_status. ' +
+      'Output goes to a log file that ssh_task_log reads. Use ssh_exec for anything that finishes quickly, ' +
+      'because a task costs a second connection and a status call to collect its result.',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['host', 'id', 'command'],
+      properties: {
+        host: HOST_SCHEMA,
+        id: {
+          type: 'string',
+          description:
+            'Name for this task, unique per host: letters, digits, dot, dash and underscore, at most 64 ' +
+            'characters. It is how every other task tool refers to the task, so choose one you can derive ' +
+            'again later, such as "build-2026-12-08".',
+        },
+        command: {
+          type: 'string',
+          description:
+            'Command to run, written for the host\'s shell (POSIX on linux and macos, cmd.exe on windows). ' +
+            'It runs detached from the connection, with stdin from /dev/null, so it cannot prompt for input.',
+        },
+        fresh: { type: 'boolean', description: 'Accepted for symmetry with ssh_exec and ignored: a task always launches over its own connection.' },
+        timeoutMs: {
+          type: 'integer',
+          description:
+            'Budget for the launch itself, not for the task. Defaults to the host command timeout; a slow ' +
+            'launch usually means the connection is unhealthy rather than the task being busy.',
+        },
+      },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['host', 'id', 'started', 'command', 'detail'],
+        properties: {
+          host: { type: 'string' },
+          id: { type: 'string' },
+          started: { type: 'boolean' },
+          command: { type: 'string' },
+          detail: { type: 'string' },
+        },
+      },
+      render: (_args, value) =>
+        textBlock(
+          value.started
+            ? `已在 ${value.host} 上启动后台任务 ${value.id}\n命令：${value.command}\n用 ssh_task_status 查看进度，ssh_task_log 读取输出`
+            : `任务 ${value.id} 未能启动${value.detail === '' ? '' : `：${value.detail}`}`,
+        ),
+    },
+    isConcurrencySafe: () => true,
+    async execute(args) {
+      const input = asRecord(args, 'ssh_task_start')
+      const id = requireTaskId(input, 'ssh_task_start')
+      const command = requireString(input, 'command', 'ssh_task_start')
+      const { config, host, connection } = await resolveTarget(getConfig, askpass, detector, input, 'ssh_task_start')
+      const timeoutMs = positiveInt(input.timeoutMs, config.commandTimeoutMs)
+      const activity = startActivity(live, { host: host.name, tool: 'ssh_task_start', detail: `${id}: ${command}` })
+      const result = await startTask({ config, host, connection, id, command, timeoutMs })
+      const started = result.exitCode === 0
+      if (started) activity.end(result)
+      else activity.fail(new Error((result.stderr || result.stdout).trim() || 'launch failed'))
+      return {
+        host: host.name,
+        id,
+        started,
+        command,
+        detail: started ? '' : (result.stderr || result.stdout).trim(),
+      }
+    },
+    presentCall: (args) => ({
+      card: 'terminal',
+      title: `ssh_task_start ${typeof args?.host === 'string' ? args.host : ''}`.trim(),
+      description: typeof args?.command === 'string' ? args.command : undefined,
+    }),
+  }
+}
+
+/** `ssh_task_status`: one task's state, or every task on the host. */
+export function sshTaskStatusTool(getConfig, askpass, detector, sessions) {
+  return {
+    name: 'ssh_task_status',
+    description:
+      'Report the state of a background task: running, exited with a code, vanished, or missing. ' +
+      'Omit "id" to list every task recorded on the host and the state of each. ' +
+      'One call is one round trip regardless of how long the task has been running, so poll it at a ' +
+      'sensible interval rather than in a tight loop. A task that exited reports the code its own process ' +
+      'returned; a task that vanished lost its process without recording a code, which usually means the ' +
+      'host rebooted, and must not be read as success.',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['host'],
+      properties: {
+        host: HOST_SCHEMA,
+        id: {
+          type: 'string',
+          description: 'Task to inspect. Omit to list every task on the host with its current state.',
+        },
+        timeoutMs: {
+          type: 'integer',
+          description: 'Give up after this many milliseconds; defaults to the host command timeout.',
+        },
+      },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['host', 'tasks'],
+        properties: {
+          host: { type: 'string' },
+          tasks: {
+            type: 'array',
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              required: ['id', 'state', 'exitCode', 'pid'],
+              properties: TASK_STATE_SCHEMA,
+            },
+          },
+        },
+      },
+      render: (_args, value) =>
+        textBlock(
+          value.tasks.length === 0
+            ? `${value.host} 上没有任务记录`
+            : value.tasks.map((task) => describeState(task)).join('\n'),
+        ),
+    },
+    isConcurrencySafe: () => true,
+    async execute(args) {
+      const input = asRecord(args, 'ssh_task_status')
+      const { config, host, connection } = await resolveTarget(getConfig, askpass, detector, input, 'ssh_task_status')
+      const timeoutMs = positiveInt(input.timeoutMs, config.commandTimeoutMs)
+      if (input.id === undefined) {
+        const ids = await listTasks({ config, host, connection, sessions, timeoutMs })
+        const tasks = []
+        for (const id of ids) {
+          const report = await readTask({ config, host, connection, sessions, id, timeoutMs })
+          tasks.push({ id, state: report.state, exitCode: report.exitCode, pid: report.pid })
+        }
+        return { host: host.name, tasks }
+      }
+      const id = requireTaskId(input, 'ssh_task_status')
+      const report = await readTask({ config, host, connection, sessions, id, timeoutMs })
+      return {
+        host: host.name,
+        tasks: [{ id, state: report.state, exitCode: report.exitCode, pid: report.pid }],
+      }
+    },
+    presentCall: (args) => ({
+      card: 'generic',
+      title: `ssh_task_status ${typeof args?.host === 'string' ? args.host : ''}`.trim(),
+      kind: 'other',
+      rawInput: args,
+    }),
+  }
+}
+
+/** `ssh_task_log`: the tail of a task's output. */
+export function sshTaskLogTool(getConfig, askpass, detector, sessions) {
+  return {
+    name: 'ssh_task_log',
+    description:
+      'Read the tail of a background task\'s output. Both stdout and stderr go to the same log, so an error ' +
+      'appears in order with the output that preceded it. The slice is taken on the host, so asking for the ' +
+      'last few lines of a large log costs little. Read the log before concluding why a task failed: the ' +
+      'exit code says that it failed, the log usually says why.',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['host', 'id'],
+      properties: {
+        host: HOST_SCHEMA,
+        id: { type: 'string', description: 'Task whose log to read.' },
+        lines: {
+          type: 'integer',
+          description: 'How many trailing lines to return (default 100, maximum 2000).',
+        },
+        timeoutMs: {
+          type: 'integer',
+          description: 'Give up after this many milliseconds; defaults to the host command timeout.',
+        },
+      },
+    },
+    output: {
+      schema: transferOutputSchema({}),
+      render: (_args, value) =>
+        textBlock(
+          value.text === ''
+            ? `${value.host}:${value.id} 的日志为空`
+            : `${value.host}:${value.id} 最后 ${value.lines} 行\n${value.text}`,
+        ),
+    },
+    isConcurrencySafe: () => true,
+    async execute(args) {
+      const input = asRecord(args, 'ssh_task_log')
+      const id = requireTaskId(input, 'ssh_task_log')
+      const { config, host, connection } = await resolveTarget(getConfig, askpass, detector, input, 'ssh_task_log')
+      const timeoutMs = positiveInt(input.timeoutMs, config.commandTimeoutMs)
+      const lines = positiveInt(input.lines, 100)
+      const result = await readTaskLog({ config, host, connection, sessions, id, lines, timeoutMs })
+      return {
+        host: host.name,
+        id,
+        lines,
+        text: String(result.stdout ?? '').replace(/\n$/, ''),
+        detail: String(result.stderr ?? '').trim(),
+      }
+    },
+    presentCall: (args) => ({
+      card: 'generic',
+      title: `ssh_task_log ${typeof args?.host === 'string' ? args.host : ''}`.trim(),
+      kind: 'other',
+      rawInput: args,
+    }),
+  }
+}
+
+/** `ssh_task_stop`: signal a running task. */
+export function sshTaskStopTool(getConfig, askpass, detector, sessions) {
+  return {
+    name: 'ssh_task_stop',
+    description:
+      'Stop a running background task. On a POSIX host the whole process group is signalled, so a shell ' +
+      'that spawned children does not leave them running; the recorded exit code then reflects the signal. ' +
+      'Stopping a task that already finished changes nothing and reports that no task was running.',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['host', 'id'],
+      properties: {
+        host: HOST_SCHEMA,
+        id: { type: 'string', description: 'Task to stop.' },
+        timeoutMs: {
+          type: 'integer',
+          description: 'Give up after this many milliseconds; defaults to the host command timeout.',
+        },
+      },
+    },
+    output: {
+      schema: transferOutputSchema({}),
+      render: (_args, value) =>
+        textBlock(value.stopped ? `已停止任务 ${value.id}` : `任务 ${value.id} 没有在运行`),
+    },
+    isConcurrencySafe: () => true,
+    async execute(args) {
+      const input = asRecord(args, 'ssh_task_stop')
+      const id = requireTaskId(input, 'ssh_task_stop')
+      const { config, host, connection } = await resolveTarget(getConfig, askpass, detector, input, 'ssh_task_stop')
+      const timeoutMs = positiveInt(input.timeoutMs, config.commandTimeoutMs)
+      const result = await stopTask({ config, host, connection, sessions, id, timeoutMs })
+      const stopped = /stopped/.test(String(result.stdout ?? ''))
+      return { host: host.name, id, stopped, text: '', detail: String(result.stderr ?? '').trim() }
+    },
+    presentCall: (args) => ({
+      card: 'generic',
+      title: `ssh_task_stop ${typeof args?.host === 'string' ? args.host : ''}`.trim(),
+      kind: 'other',
+      rawInput: args,
+    }),
+  }
+}
+
+/** `ssh_task_remove`: delete a task's recorded state and log. */
+export function sshTaskRemoveTool(getConfig, askpass, detector, sessions) {
+  return {
+    name: 'ssh_task_remove',
+    description:
+      'Delete a task\'s state directory: its log, recorded exit code and pid file. Use it to clean up after ' +
+      'collecting a result. This does not stop a running task, so stop it first unless the intent is to ' +
+      'abandon it while it keeps running.',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['host', 'id'],
+      properties: {
+        host: HOST_SCHEMA,
+        id: { type: 'string', description: 'Task whose state to delete.' },
+        timeoutMs: {
+          type: 'integer',
+          description: 'Give up after this many milliseconds; defaults to the host command timeout.',
+        },
+      },
+    },
+    output: {
+      schema: transferOutputSchema({}),
+      render: (_args, value) => textBlock(`已删除任务 ${value.id} 的记录`),
+    },
+    isConcurrencySafe: () => true,
+    async execute(args) {
+      const input = asRecord(args, 'ssh_task_remove')
+      const id = requireTaskId(input, 'ssh_task_remove')
+      const { config, host, connection } = await resolveTarget(getConfig, askpass, detector, input, 'ssh_task_remove')
+      const timeoutMs = positiveInt(input.timeoutMs, config.commandTimeoutMs)
+      const result = await removeTask({ config, host, connection, sessions, id, timeoutMs })
+      return { host: host.name, id, text: '', detail: String(result.stderr ?? '').trim() }
+    },
+    presentCall: (args) => ({
+      card: 'generic',
+      title: `ssh_task_remove ${typeof args?.host === 'string' ? args.host : ''}`.trim(),
+      kind: 'other',
+      rawInput: args,
+    }),
+  }
+}

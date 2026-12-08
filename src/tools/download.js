@@ -9,11 +9,11 @@ import { startActivity } from '../live.js'
 import { resolveHostOs } from '../remote.js'
 import { runClient } from '../process.js'
 import { withConnectionRetry } from '../retry.js'
+import { runRemoteCommand } from '../remote-run.js'
 import {
   chooseDirectoryTransport,
   detectTar,
   quoteRemote,
-  runRemoteCommand,
   tarStreamCommand,
 } from '../transfer.js'
 import { HOST_SCHEMA, asRecord, requireString, textBlock, transferOutputSchema } from './shared.js'

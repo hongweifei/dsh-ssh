@@ -16,6 +16,13 @@
 import { sshDownloadTool } from '../tools/download.js'
 import { sshExecTool } from '../tools/exec.js'
 import { sshHostsTool } from '../tools/hosts.js'
+import {
+  sshTaskLogTool,
+  sshTaskRemoveTool,
+  sshTaskStartTool,
+  sshTaskStatusTool,
+  sshTaskStopTool,
+} from '../tools/tasks.js'
 import { sshUploadTool } from '../tools/upload.js'
 import { createTarDetector } from '../transfer.js'
 
@@ -28,6 +35,11 @@ const ANNOTATIONS = {
   ssh_exec: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   ssh_upload: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
   ssh_download: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+  ssh_task_start: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+  ssh_task_status: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
+  ssh_task_log: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
+  ssh_task_stop: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+  ssh_task_remove: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
 }
 
 /**
@@ -54,6 +66,11 @@ export function createMcpTools({ getConfig, askpass, detector, sessions, configP
     sshExecTool(getConfig, askpass, live, detector, sessions),
     sshUploadTool(getConfig, askpass, live, detector, sessions, tarDetector),
     sshDownloadTool(getConfig, askpass, live, detector, sessions, tarDetector),
+    sshTaskStartTool(getConfig, askpass, live, detector, sessions),
+    sshTaskStatusTool(getConfig, askpass, detector, sessions),
+    sshTaskLogTool(getConfig, askpass, detector, sessions),
+    sshTaskStopTool(getConfig, askpass, detector, sessions),
+    sshTaskRemoveTool(getConfig, askpass, detector, sessions),
   ]
   const byName = new Map(instances.map((tool) => [tool.name, tool]))
 

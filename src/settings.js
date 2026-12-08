@@ -114,6 +114,14 @@ export const Config = z.object({
         'tar（始终用 tar 管道，保留权限位与空目录）、scp（始终用 scp -r）',
     ),
   tarPath: z.string().default('tar').volatile().description('本地 tar 可执行文件路径'),
+  taskRoot: z
+    .string()
+    .default('.dsh-tasks')
+    .volatile()
+    .description(
+      '后台任务状态目录（保存日志、退出码与进程号）。相对路径按登录目录解析；' +
+        '状态放在远端主机上，因此 DSH 重启后任务仍然可查',
+    ),
   scpMode: z
     .union(SCP_MODES.map((mode) => z.const(mode)))
     .default('sftp')

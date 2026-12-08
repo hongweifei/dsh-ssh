@@ -18,18 +18,83 @@
 
 ## 工具
 
-| 工具             | 作用                                        | 关键参数                                                                          |
-| -------------- | ----------------------------------------- | ----------------------------------------------------------------------------- |
-| `ssh_hosts`    | 列出本 profile 允许的主机与认证方式                    | 无                                                                             |
-| `ssh_exec`     | 在主机上执行一条命令，返回 exit code / stdout / stderr | `host`, `command`, `timeoutMs?`, `fresh?`, `sudo?`                              |
-| `ssh_upload`   | 本地文件或目录 → 远端                             | `host`, `localPath`, `remotePath`, `mode?`, `chmod?`, `timeoutMs?`             |
-| `ssh_download` | 远端文件或目录 → 本地（自动建本地目录）                     | `host`, `remotePath`, `localPath`, `mode?`, `timeoutMs?`                      |
+| 工具                 | 作用                                        | 关键参数                                                                                     |
+| ------------------ | ----------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `ssh_hosts`        | 列出本 profile 允许的主机与认证方式                    | 无                                                                                        |
+| `ssh_exec`         | 在主机上执行一条命令，返回 exit code / stdout / stderr | `host`, `command`, `timeoutMs?`, `fresh?`, `sudo?`, `waitFor?`, `waitSec?`, `waitIntervalSec?` |
+| `ssh_upload`       | 本地文件或目录 → 远端                             | `host`, `localPath`, `remotePath`, `mode?`, `chmod?`, `timeoutMs?`                        |
+| `ssh_download`     | 远端文件或目录 → 本地（自动建本地目录）                     | `host`, `remotePath`, `localPath`, `mode?`, `timeoutMs?`                                 |
+| `ssh_task_start`   | 启动后台任务，立即返回                               | `host`, `id`, `command`, `timeoutMs?`                                                    |
+| `ssh_task_status`  | 查看任务状态；省略 `id` 则列出该主机全部任务                  | `host`, `id?`, `timeoutMs?`                                                              |
+| `ssh_task_log`     | 读取任务日志尾部                                  | `host`, `id`, `lines?`, `timeoutMs?`                                                     |
+| `ssh_task_stop`    | 停止正在运行的任务                                 | `host`, `id`, `timeoutMs?`                                                               |
+| `ssh_task_remove`  | 删除任务的记录与日志                                | `host`, `id`, `timeoutMs?`                                                               |
 
 单条流输出默认截断到 `maxOutputBytes`（64 KiB），截断会在结果里明确标出。
 
 `ssh_exec` 的结果里有两个额外字段：`via`（`session` 或 `one-shot`）说明这次走的哪条路径，
 `stdoutEncoding` / `stderrEncoding`（`utf-8` 或 `gbk`）说明这段输出按什么编码解的。
 `ssh_hosts` 的 `session` 字段显示该主机是否已有常驻 shell（`idle` / `running` / 空）。
+
+### 等待条件
+
+`ssh_exec` 的 `waitFor` 让一次调用完成「执行命令，然后等到条件成立」：
+
+```json
+{ "host": "5090服务器", "command": "systemctl start nginx",
+  "waitFor": "test -f /run/nginx.pid", "waitSec": 30 }
+```
+
+循环在主机上执行，因此等待三分钟也只是一次调用、一次往返。条件用主机自己的 shell 写：Linux
+与 macOS 写 POSIX 判断，Windows 写 PowerShell 判断（`Test-Path -LiteralPath 'C:\ready'`）。
+
+```mermaid
+sequenceDiagram
+    participant 模型
+    participant 工具
+    participant 主机
+    模型->>工具: ssh_exec(command, waitFor, waitSec)
+    工具->>主机: 执行 command
+    主机-->>工具: 命令结果
+    工具->>主机: 循环检查 waitFor（在主机内循环）
+    主机-->>工具: 条件成立 / 预算用尽
+    工具-->>模型: 命令结果 + 等待结果
+```
+
+条件未成立时不报错，而是如实说明「等待 N 秒后条件仍未成立」，因为条件迟迟不成立本身是信息，
+不是工具故障。条件判断失败（例如路径写错）也不会中断调用。
+
+### 后台任务
+
+超过单次调用时限的命令用后台任务。任务状态存在**主机上**（默认 `~/.dsh-tasks/<id>/`：
+`log.txt`、`exit.txt`、`pid.txt`），因此 DSH 重启、插件重载、会话关闭都不会丢失任务：
+
+```mermaid
+flowchart LR
+    启动[ssh_task_start] --> 主机[主机上的 .dsh-tasks/id]
+    主机 --> 日志[log.txt]
+    主机 --> 退出码[exit.txt]
+    主机 --> 进程号[pid.txt]
+    查询[ssh_task_status] --> 主机
+    读日志[ssh_task_log] --> 日志
+    停止[ssh_task_stop] --> 主机
+    删除[ssh_task_remove] --> 主机
+```
+
+进程与启动它的连接脱钩：POSIX 用 `setsid` 并令 stdin 指向 `/dev/null`，Windows 用 `start /b`。
+退出码由包装脚本自己写入，所以两次查询之间完成的任务仍然报告真实退出码，而不是「进程没了」。
+
+状态有四种，用途不同：
+
+| 状态        | 含义                              |
+| --------- | ------------------------------- |
+| `running` | 进程仍在，`pid` 有效                   |
+| `exited`  | 已结束，`exitCode` 是它自己的退出码         |
+| `vanished` | 状态目录还在但进程消失，且没有退出码：主机可能重启过，结果未知 |
+| `missing` | 没有这个任务的记录                       |
+
+`vanished` 单独存在是为了不把「进程没了」当成成功。停止任务时 POSIX 会向整个进程组发信号，
+避免命令派生的子进程残留。
 
 ## 常驻会话：免重复认证，保留 cd 与环境变量
 

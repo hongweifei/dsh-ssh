@@ -19,6 +19,7 @@
 import { spawn } from 'node:child_process'
 import { runClient } from './process.js'
 import { commonArgs, destinationOf } from './openssh.js'
+import { runRemoteCommand } from './remote-run.js'
 
 /** Transfer strategies. */
 export const DIR_MODES = ['auto', 'tar', 'scp']
@@ -85,9 +86,9 @@ export async function detectTar({ host, connection, config, sessions, detector }
   let runner
   try {
     runner = await runRemoteCommand({
+      config,
       host,
       connection,
-      config,
       sessions,
       command: TAR_PROBE,
       timeoutMs: Math.min(config.commandTimeoutMs, 15_000),
@@ -100,34 +101,6 @@ export async function detectTar({ host, connection, config, sessions, detector }
   const ok = runner.exitCode === 0
   detector?.set(host.name, ok)
   return ok
-}
-
-/**
- * Run one command on the host, preferring the persistent shell.
- *
- * Transfers need a working shell for tar, and a warm session makes the second and
- * later calls cheap; the one-shot path stays as a fallback so a host with no
- * usable session still works.
- */
-export async function runRemoteCommand({ host, connection, config, sessions, command, timeoutMs, signal }) {
-  if (config.sessionMode !== 'off' && sessions !== undefined) {
-    try {
-      return await sessions.run(host, connection, command, { timeoutMs, signal })
-    } catch (error) {
-      if (error?.unavailable !== true) throw error
-    }
-  }
-  return runClient(
-    config.sshPath,
-    [...commonArgs(host, connection.interactive, '-p'), destinationOf(host), command],
-    {
-      env: connection.env,
-      timeoutMs,
-      signal,
-      maxOutputBytes: config.maxOutputBytes,
-      encoding: config.remoteEncoding,
-    },
-  )
 }
 
 /** Count the entries under a remote directory, best effort. */

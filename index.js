@@ -33,6 +33,13 @@ import { sshDownloadTool } from './src/tools/download.js'
 import { sshExecTool } from './src/tools/exec.js'
 import { sshHostsTool } from './src/tools/hosts.js'
 import { sshUploadTool } from './src/tools/upload.js'
+import {
+  sshTaskLogTool,
+  sshTaskRemoveTool,
+  sshTaskStartTool,
+  sshTaskStatusTool,
+  sshTaskStopTool,
+} from './src/tools/tasks.js'
 import { Config } from './src/settings.js'
 
 /** Cordis plugin name. */
@@ -71,6 +78,11 @@ export function apply(ctx, raw) {
       ctx.tools.register(sshExecTool(getConfig, askpass, live, detector, sessions)),
       ctx.tools.register(sshUploadTool(getConfig, askpass, live, detector, sessions, tarDetector)),
       ctx.tools.register(sshDownloadTool(getConfig, askpass, live, detector, sessions, tarDetector)),
+      ctx.tools.register(sshTaskStartTool(getConfig, askpass, live, detector, sessions)),
+      ctx.tools.register(sshTaskStatusTool(getConfig, askpass, detector, sessions)),
+      ctx.tools.register(sshTaskLogTool(getConfig, askpass, detector, sessions)),
+      ctx.tools.register(sshTaskStopTool(getConfig, askpass, detector, sessions)),
+      ctx.tools.register(sshTaskRemoveTool(getConfig, askpass, detector, sessions)),
     ]
     return () => {
       for (const dispose of disposers) dispose()

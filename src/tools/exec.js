@@ -8,6 +8,7 @@ import { resolveHostOs } from '../remote.js'
 import { runClient } from '../process.js'
 import { diagnoseConnectionFailure, withConnectionRetry } from '../retry.js'
 import { diagnoseSudo, elevateCommand, redact, resolveSudoPassword } from '../sudo.js'
+import { DEFAULT_INTERVAL_SEC, MAX_WAIT_SEC, MIN_WAIT_SEC, waitForCondition } from '../wait.js'
 import { HOST_SCHEMA, asRecord, requireString, textBlock, textOf } from './shared.js'
 
 /** Human-readable note for a stream heading: `truncated, gbk`, `gbk`, or ''. */
@@ -35,7 +36,14 @@ function renderExec(value) {
   if (value.diagnosis !== '') {
     lines.push(`--- diagnosis ---`)
     lines.push(value.diagnosis)
-  }  if (value.stdout !== '') {
+  }
+  if (value.wait !== undefined && value.wait !== null) {
+    lines.push(`--- wait ---`)
+    lines.push(value.wait.ok
+      ? `条件在 ${value.wait.seconds} 秒内成立（${value.wait.durationMs}ms）：${value.wait.condition}`
+      : `等待 ${value.wait.seconds} 秒后条件仍未成立：${value.wait.condition}`)
+  }
+  if (value.stdout !== '') {
     const label = streamLabel(value.truncatedStdout, value.stdoutEncoding)
     lines.push(`--- stdout${label === '' ? '' : ` (${label})`} ---`)
     lines.push(value.stdout.replace(/\n$/, ''))
@@ -109,6 +117,30 @@ function sshExecTool(getConfig, askpass, live, detector, sessions) {
             'windows host it fails: that account already runs elevated, and raising it further needs an ' +
             'interactive UAC prompt that a headless session cannot answer.',
         },
+        waitFor: {
+          type: 'string',
+          description:
+            'After the command finishes, wait on the host until this condition succeeds, and return once it ' +
+            'does or the budget runs out. The loop runs on the host, so a wait that takes minutes costs one ' +
+            'call instead of a poll per round. Write the condition in the host\'s own shell: "test -f ' +
+            '/tmp/ready" on linux and macos, or a PowerShell predicate such as "Test-Path -LiteralPath ' +
+            '\'C:\\ready\'" on windows. Use it after starting a service, for a file an installer writes, or ' +
+            'for a port to accept connections.',
+        },
+        waitSec: {
+          type: 'integer',
+          description:
+            'Budget for waitFor, in seconds (1 to ' + MAX_WAIT_SEC + '; default 60). The call returns as ' +
+            'soon as the condition holds, so a generous budget costs nothing when the condition is quick. ' +
+            'waitIntervalSec sets how often it checks. A wait that never succeeds reports the condition ' +
+            'and the elapsed time instead of failing the call.',
+        },
+        waitIntervalSec: {
+          type: 'integer',
+          description:
+            'Seconds between condition checks while waiting (default ' + DEFAULT_INTERVAL_SEC + ', minimum ' +
+            MIN_WAIT_SEC + '). Raise it for a slow check that itself takes seconds, such as a connection probe.',
+        },
       },
     },
     output: {
@@ -133,6 +165,7 @@ function sshExecTool(getConfig, askpass, live, detector, sessions) {
           'sessionError',
           'diagnosis',
           'elevated',
+          'wait',
         ],
         properties: {
           host: { type: 'string' },
@@ -152,6 +185,19 @@ function sshExecTool(getConfig, askpass, live, detector, sessions) {
           sessionError: { type: 'string' },
           diagnosis: { type: 'string' },
           elevated: { type: 'boolean' },
+          wait: {
+            type: ['object', 'null'],
+            additionalProperties: false,
+            required: ['condition', 'seconds', 'ok', 'timedOut', 'exitCode', 'durationMs'],
+            properties: {
+              condition: { type: 'string' },
+              seconds: { type: 'integer' },
+              ok: { type: 'boolean' },
+              timedOut: { type: 'boolean' },
+              exitCode: { type: 'integer' },
+              durationMs: { type: 'integer' },
+            },
+          },
         },
       },
       render: (_args, value) => textBlock(renderExec(value)),
@@ -255,6 +301,28 @@ function sshExecTool(getConfig, askpass, live, detector, sessions) {
       }
       flushLive()
       activity.end(result)
+      // A wait runs after the command, on the same host and through the same
+      // shell, so it sees what the command left behind. Its own budget is
+      // independent of the command timeout.
+      const waitFor = typeof input.waitFor === 'string' && input.waitFor !== '' ? input.waitFor : undefined
+      const waitSec = waitFor === undefined ? 0 : positiveInt(input.waitSec, 60)
+      const waitIntervalSec = waitFor === undefined ? DEFAULT_INTERVAL_SEC : positiveInt(input.waitIntervalSec, DEFAULT_INTERVAL_SEC)
+      const wait = waitFor === undefined
+        ? null
+        : {
+            condition: waitFor,
+            seconds: Math.min(MAX_WAIT_SEC, Math.max(MIN_WAIT_SEC, waitSec)),
+            ...(await waitForCondition({
+              config,
+              host,
+              connection,
+              sessions,
+              condition: waitFor,
+              waitSec,
+              intervalSec: waitIntervalSec,
+              signal: exec?.signal,
+            })),
+          }
       // Strip the sudo secret from anything the command printed, then explain a
       // failed elevation with the reason an operator can act on.
       const safe = {
@@ -274,6 +342,7 @@ function sshExecTool(getConfig, askpass, live, detector, sessions) {
         sessionError: sessionError ?? '',
         diagnosis,
         elevated: wantsSudo,
+        wait,
         ...safe,
       }
     },

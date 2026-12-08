@@ -135,6 +135,7 @@ function normalizeConfig(raw) {
         : DEFAULT_CONNECTION_RETRIES,
     dirTransfer: DIR_MODES.has(source.dirTransfer) ? source.dirTransfer : 'auto',
     tarPath: optionalString(source.tarPath) ?? 'tar',
+    taskRoot: optionalString(source.taskRoot) ?? '.dsh-tasks',
     strictHostKeyChecking: strictHostKeyCheckingOf(source.strictHostKeyChecking, 'accept-new'),
     hosts: [],
   }
@@ -190,6 +191,7 @@ export function readConfig(source) {
     connectionRetries: liveValue(source, 'connectionRetries'),
     dirTransfer: liveValue(source, 'dirTransfer'),
     tarPath: liveValue(source, 'tarPath'),
+    taskRoot: liveValue(source, 'taskRoot'),
     sshPath: liveValue(source, 'sshPath'),
     scpPath: liveValue(source, 'scpPath'),
     strictHostKeyChecking: liveValue(source, 'strictHostKeyChecking'),

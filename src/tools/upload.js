@@ -8,6 +8,7 @@ import { startActivity } from '../live.js'
 import { chmodCommand, resolveHostOs } from '../remote.js'
 import { runClient } from '../process.js'
 import { withConnectionRetry } from '../retry.js'
+import { runRemoteCommand } from '../remote-run.js'
 import {
   chooseDirectoryTransport,
   countRemoteEntries,
@@ -15,7 +16,6 @@ import {
   makeDirectoryCommand,
   pipeTar,
   quoteRemote,
-  runRemoteCommand,
   tarCreateArgs,
   tarExtractCommand,
 } from '../transfer.js'
