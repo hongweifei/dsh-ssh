@@ -75,6 +75,8 @@ export function sshTaskStartTool(getConfig, askpass, live, detector, options = {
       'Start a command on a host as a background task and return as soon as the launch is accepted. ' +
       'The command keeps running after this call ends, and after the SSH connection closes, so it suits a ' +
       'build, a training run, a long copy or a server that must not be tied to the agent session. ' +
+      'There is no timeout for the task: it runs until the command exits or ssh_task_stop stops it, which is ' +
+      'the point of starting it in the background. The call itself returns in about a second. ' +
       'State is kept on the host, so a later call can inspect the task even after DSH restarts. ' +
       'The task records its own exit code when it finishes; read it with ssh_task_status. ' +
       'Output goes to a log file that ssh_task_log reads. Use ssh_exec for anything that finishes quickly, ' +
@@ -113,8 +115,7 @@ export function sshTaskStartTool(getConfig, askpass, live, detector, options = {
           description:
             'Seconds between task checks while waiting to notify (default 5, minimum 2). Raise it for a long ' +
             'task where a few seconds of delay does not matter.',
-        },
-        watch: {
+        },        watch: {
           type: 'boolean',
           description:
             'Keep checking this task in the background and report what happened on a later call. Use it when ' +
@@ -127,12 +128,6 @@ export function sshTaskStartTool(getConfig, askpass, live, detector, options = {
           description:
             'Seconds between background checks while watching (default 30, minimum 5, maximum 3600). ' +
             'A shorter interval finds the end sooner at the cost of more commands on the host.',
-        },
-        timeoutMs: {
-          type: 'integer',
-          description:
-            'Budget for the launch itself, not for the task. Defaults to the host command timeout; a slow ' +
-            'launch usually means the connection is unhealthy rather than the task being busy.',
         },
       },
     },
@@ -200,7 +195,10 @@ export function sshTaskStartTool(getConfig, askpass, live, detector, options = {
       const id = requireTaskId(input, 'ssh_task_start')
       const command = requireString(input, 'command', 'ssh_task_start')
       const { config, host, connection } = await resolveTarget(getConfig, askpass, detector, input, 'ssh_task_start')
-      const timeoutMs = positiveInt(input.timeoutMs, config.commandTimeoutMs)
+      // The launch itself is bounded by the host's command timeout. A caller-set
+      // budget here can only be misread as "how long the task may run", which this
+      // parameter cannot control: the task outlives the call by design.
+      const timeoutMs = config.commandTimeoutMs
       const activity = startActivity(live, { host: host.name, tool: 'ssh_task_start', detail: `${id}: ${command}` })
       const result = await startTask({ config, host, connection, id, command, timeoutMs })
       const started = result.exitCode === 0
@@ -334,10 +332,6 @@ export function sshTaskStatusTool(getConfig, askpass, detector) {
           type: 'string',
           description: 'Task to inspect. Omit to list every task on the host with its current state.',
         },
-        timeoutMs: {
-          type: 'integer',
-          description: 'Give up after this many milliseconds; defaults to the host command timeout.',
-        },
       },
     },
     output: {
@@ -369,7 +363,7 @@ export function sshTaskStatusTool(getConfig, askpass, detector) {
     async execute(args) {
       const input = asRecord(args, 'ssh_task_status')
       const { config, host, connection } = await resolveTarget(getConfig, askpass, detector, input, 'ssh_task_status')
-      const timeoutMs = positiveInt(input.timeoutMs, config.commandTimeoutMs)
+      const timeoutMs = config.commandTimeoutMs
       if (input.id === undefined) {
         const ids = await listTasks({ config, host, connection, timeoutMs })
         const tasks = []
@@ -415,10 +409,6 @@ export function sshTaskLogTool(getConfig, askpass, detector) {
           type: 'integer',
           description: 'How many trailing lines to return (default 100, maximum 2000).',
         },
-        timeoutMs: {
-          type: 'integer',
-          description: 'Give up after this many milliseconds; defaults to the host command timeout.',
-        },
       },
     },
     output: {
@@ -435,7 +425,7 @@ export function sshTaskLogTool(getConfig, askpass, detector) {
       const input = asRecord(args, 'ssh_task_log')
       const id = requireTaskId(input, 'ssh_task_log')
       const { config, host, connection } = await resolveTarget(getConfig, askpass, detector, input, 'ssh_task_log')
-      const timeoutMs = positiveInt(input.timeoutMs, config.commandTimeoutMs)
+      const timeoutMs = config.commandTimeoutMs
       const lines = positiveInt(input.lines, 100)
       const result = await readTaskLog({ config, host, connection, id, lines, timeoutMs })
       return {
@@ -470,10 +460,6 @@ export function sshTaskStopTool(getConfig, askpass, detector) {
       properties: {
         host: HOST_SCHEMA,
         id: { type: 'string', description: 'Task to stop.' },
-        timeoutMs: {
-          type: 'integer',
-          description: 'Give up after this many milliseconds; defaults to the host command timeout.',
-        },
       },
     },
     output: {
@@ -486,7 +472,7 @@ export function sshTaskStopTool(getConfig, askpass, detector) {
       const input = asRecord(args, 'ssh_task_stop')
       const id = requireTaskId(input, 'ssh_task_stop')
       const { config, host, connection } = await resolveTarget(getConfig, askpass, detector, input, 'ssh_task_stop')
-      const timeoutMs = positiveInt(input.timeoutMs, config.commandTimeoutMs)
+      const timeoutMs = config.commandTimeoutMs
       const result = await stopTask({ config, host, connection, id, timeoutMs })
       const stopped = /stopped/.test(String(result.stdout ?? ''))
       return { host: host.name, id, stopped, text: '', detail: String(result.stderr ?? '').trim() }
@@ -515,10 +501,6 @@ export function sshTaskRemoveTool(getConfig, askpass, detector) {
       properties: {
         host: HOST_SCHEMA,
         id: { type: 'string', description: 'Task whose state to delete.' },
-        timeoutMs: {
-          type: 'integer',
-          description: 'Give up after this many milliseconds; defaults to the host command timeout.',
-        },
       },
     },
     output: {
@@ -530,7 +512,7 @@ export function sshTaskRemoveTool(getConfig, askpass, detector) {
       const input = asRecord(args, 'ssh_task_remove')
       const id = requireTaskId(input, 'ssh_task_remove')
       const { config, host, connection } = await resolveTarget(getConfig, askpass, detector, input, 'ssh_task_remove')
-      const timeoutMs = positiveInt(input.timeoutMs, config.commandTimeoutMs)
+      const timeoutMs = config.commandTimeoutMs
       const result = await removeTask({ config, host, connection, id, timeoutMs })
       return { host: host.name, id, text: '', detail: String(result.stderr ?? '').trim() }
     },
