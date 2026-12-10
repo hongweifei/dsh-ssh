@@ -681,18 +681,16 @@ window.__ModuleLoader__.load({
     return stored;
   }
 
-  // src/client/panel/terminal.js
+  // src/client/panel/rows.js
   var MAX_ROWS = 800;
   var MAX_CHARS = 2e5;
   var MAX_LINE_CHARS = 2e3;
   var MAX_LINES_PER_EVENT = 200;
-  var BATCH_MS = 100;
-  var FOLLOW_SLACK_PX = 24;
   function clockOf(at) {
     const date = new Date(at);
     return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}:${String(date.getSeconds()).padStart(2, "0")}`;
   }
-  function lineRow(text, kind, host) {
+  function lineRow2(text, kind, host) {
     const shown = text.length > MAX_LINE_CHARS ? `${text.slice(0, MAX_LINE_CHARS)}\u2026` : text;
     return { time: "", host: host ?? "", text: shown, kind };
   }
@@ -722,7 +720,7 @@ window.__ModuleLoader__.load({
       const text = typeof event.text === "string" ? event.text : "";
       if (text !== "") {
         const lines = text.split("\n");
-        for (const line of lines.slice(0, 20)) rows.push(lineRow(line, "err", host));
+        for (const line of lines.slice(0, 20)) rows.push(lineRow2(line, "err", host));
         if (lines.length > 20) {
           rows.push({ time: "", host, text: `\u2026 stderr \u53E6\u6709 ${lines.length - 20} \u884C\u672A\u663E\u793A\uFF0C\u5B8C\u6574\u5185\u5BB9\u5728\u5DE5\u5177\u7ED3\u679C\u91CC`, kind: "note" });
         }
@@ -777,6 +775,10 @@ window.__ModuleLoader__.load({
     if (from < text.length) parts.push({ text: text.slice(from), hit: false });
     return parts;
   }
+
+  // src/client/panel/page.js
+  var BATCH_MS = 100;
+  var FOLLOW_SLACK_PX = 24;
   function createTerminalPage(jsx2, jsxs2, react) {
     return function SshTerminal(props) {
       const [rows, setRows] = react.useState(

@@ -17,7 +17,7 @@ import { CSS } from './css.js'
 import { jsx, jsxs } from './jsx.js'
 import { setJsxFactory } from './shared.js'
 import { createSettingsPage } from './settings/settings.js'
-import { createTerminalPage } from './panel/terminal.js'
+import { createTerminalPage } from './panel/page.js'
 
 /**
  * Build the client module.
