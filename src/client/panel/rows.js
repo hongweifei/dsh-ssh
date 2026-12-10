@@ -120,6 +120,58 @@ export function alignRows(rows) {
 }
 
 /**
+ * Turn a stream of activity events into terminal rows.
+ *
+ * Output arrives in fragments that can break anywhere, so the reader keeps one
+ * unfinished tail per stream across batches. A command that ends mid-line still
+ * ends with a line worth showing, which is why the tail is flushed on `end`.
+ *
+ * @returns a reader whose `read` turns one batch of events into rows.
+ */
+export function createRowReader() {
+  /** Unfinished tail per command and stream, until its next fragment or its end. */
+  const carries = new Map()
+
+  return {
+    /**
+     * @param events - events in the order they arrived.
+     * @returns the rows those events add, oldest first.
+     */
+    read(events) {
+      const added = []
+      for (const event of events) {
+        if (event.kind === 'chunk') {
+          const key = `${event.call ?? ''}\u0000${event.stream ?? 'out'}`
+          const { lines, carry } = splitLines(String(event.text ?? ''), carries.get(key) ?? '')
+          carries.set(key, carry)
+          const kind = event.stream === 'stderr' ? 'err' : 'out'
+          const shown = lines.slice(0, MAX_LINES_PER_EVENT)
+          for (const line of shown) added.push(lineRow(line, kind, event.host))
+          if (lines.length > shown.length) {
+            added.push({
+              time: '',
+              host: String(event.host ?? ''),
+              text: `…（此段还有 ${lines.length - shown.length} 行未显示）`,
+              kind: 'note',
+            })
+          }
+          continue
+        }
+        if (event.kind === 'end') {
+          for (const [key, carry] of carries) {
+            if (carry === '' || !key.startsWith(`${event.call ?? ''}\u0000`)) continue
+            added.push(lineRow(carry, 'out', event.host))
+            carries.delete(key)
+          }
+        }
+        added.push(...rowsOf(event))
+      }
+      return added
+    },
+  }
+}
+
+/**
  * Drop the oldest rows until the view is within both limits.
  *
  * The row count alone is not enough: a few thousand very long lines cost more

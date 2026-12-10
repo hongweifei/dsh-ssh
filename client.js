@@ -690,7 +690,7 @@ window.__ModuleLoader__.load({
     const date = new Date(at);
     return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}:${String(date.getSeconds()).padStart(2, "0")}`;
   }
-  function lineRow2(text, kind, host) {
+  function lineRow(text, kind, host) {
     const shown = text.length > MAX_LINE_CHARS ? `${text.slice(0, MAX_LINE_CHARS)}\u2026` : text;
     return { time: "", host: host ?? "", text: shown, kind };
   }
@@ -720,7 +720,7 @@ window.__ModuleLoader__.load({
       const text = typeof event.text === "string" ? event.text : "";
       if (text !== "") {
         const lines = text.split("\n");
-        for (const line of lines.slice(0, 20)) rows.push(lineRow2(line, "err", host));
+        for (const line of lines.slice(0, 20)) rows.push(lineRow(line, "err", host));
         if (lines.length > 20) {
           rows.push({ time: "", host, text: `\u2026 stderr \u53E6\u6709 ${lines.length - 20} \u884C\u672A\u663E\u793A\uFF0C\u5B8C\u6574\u5185\u5BB9\u5728\u5DE5\u5177\u7ED3\u679C\u91CC`, kind: "note" });
         }
@@ -742,6 +742,46 @@ window.__ModuleLoader__.load({
         hostOf: host
       };
     });
+  }
+  function createRowReader() {
+    const carries = /* @__PURE__ */ new Map();
+    return {
+      /**
+       * @param events - events in the order they arrived.
+       * @returns the rows those events add, oldest first.
+       */
+      read(events) {
+        const added = [];
+        for (const event of events) {
+          if (event.kind === "chunk") {
+            const key = `${event.call ?? ""}\0${event.stream ?? "out"}`;
+            const { lines, carry } = splitLines(String(event.text ?? ""), carries.get(key) ?? "");
+            carries.set(key, carry);
+            const kind = event.stream === "stderr" ? "err" : "out";
+            const shown = lines.slice(0, MAX_LINES_PER_EVENT);
+            for (const line of shown) added.push(lineRow(line, kind, event.host));
+            if (lines.length > shown.length) {
+              added.push({
+                time: "",
+                host: String(event.host ?? ""),
+                text: `\u2026\uFF08\u6B64\u6BB5\u8FD8\u6709 ${lines.length - shown.length} \u884C\u672A\u663E\u793A\uFF09`,
+                kind: "note"
+              });
+            }
+            continue;
+          }
+          if (event.kind === "end") {
+            for (const [key, carry] of carries) {
+              if (carry === "" || !key.startsWith(`${event.call ?? ""}\0`)) continue;
+              added.push(lineRow(carry, "out", event.host));
+              carries.delete(key);
+            }
+          }
+          added.push(...rowsOf(event));
+        }
+        return added;
+      }
+    };
   }
   function trimRows(rows) {
     let total = 0;
@@ -804,40 +844,13 @@ window.__ModuleLoader__.load({
           return void 0;
         }
         const gathered = [];
-        const carries = /* @__PURE__ */ new Map();
+        const reader = createRowReader();
         let timer = 0;
         const flush = () => {
           timer = 0;
           if (gathered.length === 0) return;
           const events = gathered.splice(0, gathered.length);
-          const added = [];
-          for (const event of events) {
-            if (event.kind === "chunk") {
-              const key = `${event.call ?? ""}\0${event.stream ?? "out"}`;
-              const { lines, carry } = splitLines(String(event.text ?? ""), carries.get(key) ?? "");
-              carries.set(key, carry);
-              const kind = event.stream === "stderr" ? "err" : "out";
-              const shown = lines.slice(0, MAX_LINES_PER_EVENT);
-              for (const line of shown) added.push(lineRow(line, kind, event.host));
-              if (lines.length > shown.length) {
-                added.push({
-                  time: "",
-                  host: String(event.host ?? ""),
-                  text: `\u2026\uFF08\u6B64\u6BB5\u8FD8\u6709 ${lines.length - shown.length} \u884C\u672A\u663E\u793A\uFF09`,
-                  kind: "note"
-                });
-              }
-              continue;
-            }
-            if (event.kind === "end") {
-              for (const [key, carry] of carries) {
-                if (carry === "" || !key.startsWith(`${event.call ?? ""}\0`)) continue;
-                added.push(lineRow(carry, "out", event.host));
-                carries.delete(key);
-              }
-            }
-            added.push(...rowsOf(event));
-          }
+          const added = reader.read(events);
           if (added.length === 0) return;
           setRows((previous) => trimRows(previous.concat(added)));
           setSeen((count) => count + added.length);

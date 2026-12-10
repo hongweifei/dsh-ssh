@@ -16,7 +16,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const VIEW = await import(pathToFileURL(join(ROOT, 'src/client/panel/rows.js')).href)
 const LIVE = await import(pathToFileURL(join(ROOT, 'src/panel/live.js')).href)
 
-const { rowsOf, alignRows, trimRows, splitLines, isNewer, highlightSegments } = VIEW
+const { rowsOf, alignRows, trimRows, splitLines, isNewer, highlightSegments, createRowReader } = VIEW
 const { createLiveLog, startActivity } = LIVE
 
 let failures = 0
@@ -73,6 +73,35 @@ const check = (label, ok, detail = '') => {
   check('the last line completes', splitLines('ld\n', second.carry).lines[0] === 'world')
   const crlf = splitLines('a\r\nb\r\n')
   check('carriage returns are dropped', crlf.lines[0] === 'a' && crlf.lines[1] === 'b', crlf)
+}
+
+// --- a whole command renders as command, output and exit --------------------
+{
+  // The three parts travel as separate events, and the output is what a reader
+  // looks at: dropping it would leave a stream of bare exit lines.
+  const reader = createRowReader()
+  const rows = reader.read([
+    { kind: 'start', at: 1_000, host: 'prod', tool: 'ssh_exec', detail: 'ls' },
+    { kind: 'chunk', at: 1_001, host: 'prod', call: 1, stream: 'stdout', text: 'one\ntwo\nthr' },
+    { kind: 'chunk', at: 1_002, host: 'prod', call: 1, stream: 'stdout', text: 'ee\n' },
+    { kind: 'end', at: 1_003, host: 'prod', call: 1, exitCode: 0, durationMs: 3, text: '' },
+  ])
+  const kinds = rows.map((row) => row.kind)
+  check('the command line is kept', kinds.includes('cmd'), kinds)
+  check('every output line is kept', rows.filter((row) => row.kind === 'out').map((row) => row.text).join(',') === 'one,two,three', rows)
+  check('the exit line is kept', kinds.includes('exit'), kinds)
+  check('a fragment boundary does not split a line', !rows.some((row) => row.text === 'thr'), rows)
+}
+
+// --- output arriving without a trailing newline still shows -----------------
+{
+  const reader = createRowReader()
+  const rows = reader.read([
+    { kind: 'start', at: 1_000, host: 'h', tool: 'ssh_exec', detail: 'echo' },
+    { kind: 'chunk', at: 1_001, host: 'h', call: 1, stream: 'stdout', text: 'no newline' },
+    { kind: 'end', at: 1_002, host: 'h', call: 1, exitCode: 0, durationMs: 1, text: '' },
+  ])
+  check('the unfinished tail is shown at the end', rows.some((row) => row.text === 'no newline'), rows)
 }
 
 // --- the view stays bounded -------------------------------------------------

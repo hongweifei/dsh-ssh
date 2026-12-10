@@ -11,12 +11,11 @@
  * arranged, batched and scrolled.
  */
 import {
-  MAX_LINES_PER_EVENT,
+  createRowReader,
   alignRows,
   highlightSegments,
   isNewer,
   rowsOf,
-  splitLines,
   trimRows,
 } from './rows.js'
 
@@ -59,41 +58,13 @@ export function createTerminalPage(jsx, jsxs, react) {
       // Events arrive as fast as the command produces output. Collecting them for
       // a short window turns a burst into one render instead of one per fragment.
       const gathered = []
-      const carries = new Map()
+      const reader = createRowReader()
       let timer = 0
       const flush = () => {
         timer = 0
         if (gathered.length === 0) return
         const events = gathered.splice(0, gathered.length)
-        const added = []
-        for (const event of events) {
-          if (event.kind === 'chunk') {
-            const key = `${event.call ?? ''}\u0000${event.stream ?? 'out'}`
-            const { lines, carry } = splitLines(String(event.text ?? ''), carries.get(key) ?? '')
-            carries.set(key, carry)
-            const kind = event.stream === 'stderr' ? 'err' : 'out'
-            const shown = lines.slice(0, MAX_LINES_PER_EVENT)
-            for (const line of shown) added.push(lineRow(line, kind, event.host))
-            if (lines.length > shown.length) {
-              added.push({
-                time: '',
-                host: String(event.host ?? ''),
-                text: `…（此段还有 ${lines.length - shown.length} 行未显示）`,
-                kind: 'note',
-              })
-            }
-            continue
-          }
-          if (event.kind === 'end') {
-            // A command that ends mid-line still ends with a line to show.
-            for (const [key, carry] of carries) {
-              if (carry === '' || !key.startsWith(`${event.call ?? ''}\u0000`)) continue
-              added.push(lineRow(carry, 'out', event.host))
-              carries.delete(key)
-            }
-          }
-          added.push(...rowsOf(event))
-        }
+        const added = reader.read(events)
         if (added.length === 0) return
         setRows((previous) => trimRows(previous.concat(added)))
         setSeen((count) => count + added.length)
