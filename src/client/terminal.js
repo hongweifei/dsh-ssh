@@ -158,6 +158,34 @@ export function isNewer(seen, event) {
 }
 
 /**
+ * Split one line into the parts a search matched and the parts it did not.
+ *
+ * Matching is case-insensitive and every occurrence is marked, so a term that
+ * appears several times in a long line shows each one instead of only the first.
+ *
+ * @param text - the line as displayed.
+ * @param needle - the search term, already trimmed; empty means no search.
+ * @returns segments in order, each `{ text, hit }`.
+ */
+export function highlightSegments(text, needle) {
+  if (needle === '') return [{ text, hit: false }]
+  const target = needle.toLowerCase()
+  const lower = text.toLowerCase()
+  const parts = []
+  let from = 0
+  for (;;) {
+    const at = lower.indexOf(target, from)
+    if (at < 0) break
+    if (at > from) parts.push({ text: text.slice(from, at), hit: false })
+    parts.push({ text: text.slice(at, at + target.length), hit: true })
+    from = at + target.length
+  }
+  if (parts.length === 0) return [{ text, hit: false }]
+  if (from < text.length) parts.push({ text: text.slice(from), hit: false })
+  return parts
+}
+
+/**
  * The terminal page component.
  * @param jsx - the JSX factory.
  * @param jsxs - the JSX factory for multiple children.
@@ -281,6 +309,9 @@ export function createTerminalPage(jsx, jsxs, react) {
       return true
     })
     const failures = visible.filter((row) => row.kind === 'exit' && row.ok === false).length
+    const matches = needle === ''
+      ? 0
+      : visible.reduce((count, row) => count + highlightSegments(row.text, needle).filter((part) => part.hit).length, 0)
 
     const copyAll = () => {
       const text = visible
@@ -335,6 +366,7 @@ export function createTerminalPage(jsx, jsxs, react) {
                       : '连接中…',
             }),
             jsx('span', { className: 'dssTermCount', children: `· ${visible.length} 行` }),
+            needle === '' ? null : jsx('span', { className: 'dssTermCount', children: `· ${matches} 处匹配` }),
             failures > 0 ? jsx('span', { className: 'dssTermCount', children: `· ${failures} 条失败` }) : null,
             copied !== '' ? jsx('span', { className: 'dssTermCount', role: 'status', children: `· ${copied}` }) : null,
             jsxs('div', {
@@ -451,7 +483,13 @@ export function createTerminalPage(jsx, jsxs, react) {
                                     ? 'dssNote'
                                     : 'dssOut',
                           'data-ok': row.kind === 'exit' ? String(row.ok !== false) : undefined,
-                          children: row.text,
+                          children: needle === ''
+                            ? row.text
+                            : highlightSegments(row.text, needle).map((part, at) =>
+                                part.hit
+                                  ? jsx('mark', { className: 'dssMark', children: part.text }, at)
+                                  : part.text,
+                              ),
                         }),
                       ],
                     },

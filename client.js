@@ -49,12 +49,12 @@ window.__ModuleLoader__.load({
 .dssField{display:flex;flex-direction:column;gap:4px;min-width:0}
 .dssField>.dssInput{width:100%}
 .dssField>.dssSeg{align-self:flex-start}
-.dssLabel{font-size:12px;color:var(--dsw-alias-label-tertiary);display:flex;align-items:center;gap:6px;width:100%}
+.dssLabel{font-size:12px;color:var(--dsw-alias-state-idle-primary);display:flex;align-items:center;gap:6px;width:100%}
 .dssInput{font:inherit;font-size:13px;line-height:20px;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-1);border:.5px solid var(--dsw-alias-border-l2);border-radius:6px;padding:5px 8px;min-width:0;width:100%}
-.dssInput::placeholder{color:var(--dsw-alias-label-tertiary)}
-.dssInput:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}
+.dssInput::placeholder{color:var(--dsw-alias-state-idle-primary)}
+.dssInput:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
 .dssInput[aria-invalid=true]{border-color:var(--dsw-alias-state-error-primary)}
-.dssHint{font-size:12px;color:var(--dsw-alias-label-tertiary);margin:0}
+.dssHint{font-size:12px;color:var(--dsw-alias-state-idle-primary);margin:0}
 .dssError{font-size:12px;color:var(--dsw-alias-state-error-primary);margin:0}
 .dssOk{font-size:12px;color:var(--dsw-alias-state-success-primary);margin:0}
 
@@ -64,13 +64,13 @@ window.__ModuleLoader__.load({
 .dssSegBtn{font:inherit;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);background:transparent;border:.5px solid transparent;border-radius:6px;padding:3px 9px;cursor:pointer;white-space:nowrap}
 .dssSegBtn:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-2)}
 .dssSegBtn[aria-pressed=true]{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-overlay);border-color:var(--dsw-alias-brand-primary)}
-.dssSegBtn:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}
+.dssSegBtn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
 
 /* buttons */
 .dssBtn{font:inherit;font-size:13px;line-height:20px;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-1);border:.5px solid var(--dsw-alias-border-l2);border-radius:6px;padding:4px 11px;cursor:pointer;white-space:nowrap}
 .dssBtn:hover{background:var(--dsw-alias-bg-layer-2)}
-.dssBtn:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}
-.dssBtn:disabled{color:var(--dsw-alias-label-tertiary);cursor:default;background:transparent}
+.dssBtn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
+.dssBtn:disabled{color:var(--dsw-alias-state-idle-primary);cursor:default;background:transparent}
 .dssBtnPrimary{background:var(--dsw-alias-brand-primary);border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-bg-base)}
 .dssBtnPrimary:hover{background:var(--dsw-alias-brand-primary);opacity:.9}
 .dssBtnDanger{color:var(--dsw-alias-state-error-primary);border-color:var(--dsw-alias-border-l2)}
@@ -79,21 +79,21 @@ window.__ModuleLoader__.load({
 /* ---------- settings page ---------- */
 .dssSetHead{display:flex;flex-direction:column;gap:6px}
 .dssSetTitle{margin:0;font-size:18px;font-weight:600;line-height:24px}
-.dssSetIntro{margin:0;font-size:13px;color:var(--dsw-alias-label-tertiary);line-height:20px}
+.dssSetIntro{margin:0;font-size:13px;color:var(--dsw-alias-state-idle-primary);line-height:20px}
 .dssSetList{display:flex;flex-direction:column;gap:10px;margin:0;padding:0;list-style:none}
 .dssHost{border:.5px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-1);overflow:hidden}
 .dssHost[data-invalid=true]{border-color:var(--dsw-alias-state-error-primary)}
 .dssHostHead{display:flex;align-items:center;gap:10px;padding:9px 12px;width:100%;background:transparent;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer}
 .dssHostHead:hover{background:var(--dsw-alias-bg-layer-2)}
-.dssHostHead:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px}
+.dssHostHead:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}
 .dssHostTitle{font-weight:600;flex:none;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dssHostMeta{color:var(--dsw-alias-label-tertiary);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+.dssHostMeta{color:var(--dsw-alias-state-idle-primary);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
 .dssHostTags{display:flex;gap:6px;align-items:center;flex:none}
 .dssTag{font-size:11px;line-height:16px;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-2);border-radius:999px;padding:1px 8px;white-space:nowrap}
 .dssTag[data-tone=ok]{color:var(--dsw-alias-state-success-primary)}
 .dssTag[data-tone=warn]{color:var(--dsw-alias-state-warn-primary)}
 .dssTag[data-tone=error]{color:var(--dsw-alias-state-error-primary)}
-.dssCaret{flex:none;color:var(--dsw-alias-label-tertiary);transition:transform .15s ease}
+.dssCaret{flex:none;color:var(--dsw-alias-state-idle-primary);transition:transform .15s ease}
 .dssCaret[data-open=true]{transform:rotate(90deg)}
 .dssHostBody{display:flex;flex-direction:column;gap:12px;padding:2px 12px 12px;border-top:.5px solid var(--dsw-alias-border-l2)}
 .dssGroup{display:flex;flex-direction:column;gap:8px}
@@ -102,7 +102,7 @@ window.__ModuleLoader__.load({
 .dssGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .dssGridOne{grid-template-columns:minmax(0,1fr)}
 .dssFoot{display:flex;align-items:center;gap:10px;flex-wrap:wrap;position:sticky;bottom:0;background:var(--dsw-alias-bg-base);padding:8px 0}
-.dssFootNote{font-size:12px;color:var(--dsw-alias-label-tertiary)}
+.dssFootNote{font-size:12px;color:var(--dsw-alias-state-idle-primary)}
 .dssEmpty{display:flex;flex-direction:column;gap:10px;align-items:flex-start;border:.5px dashed var(--dsw-alias-border-l2);border-radius:10px;padding:18px}
 .dssEmptyTitle{font-weight:600}
 .dssCode{font-family:ui-monospace,SFMono-Regular,"JetBrainsMono Nerd Font",Menlo,Consolas,monospace;font-size:12px;background:var(--dsw-alias-bg-layer-1);border:.5px solid var(--dsw-alias-border-l2);border-radius:6px;padding:8px 10px;white-space:pre-wrap;overflow:auto;color:var(--dsw-alias-label-primary);width:100%}
@@ -110,16 +110,16 @@ window.__ModuleLoader__.load({
 /* ---------- terminal page ---------- */
 .dssTerm{position:relative;display:flex;flex-direction:column;min-height:0;height:100%}
 .dssTermBar{display:flex;align-items:center;gap:8px;padding:6px 10px;border-bottom:.5px solid var(--dsw-alias-border-l2);flex:none;flex-wrap:wrap}
-.dssDot{width:7px;height:7px;border-radius:50%;background:var(--dsw-alias-label-tertiary);flex:none}
+.dssDot{width:7px;height:7px;border-radius:50%;background:var(--dsw-alias-state-idle-primary);flex:none}
 .dssDot[data-state=live]{background:var(--dsw-alias-state-success-primary)}
 .dssDot[data-state=closed]{background:var(--dsw-alias-state-error-primary)}
-.dssTermCount{font-size:12px;color:var(--dsw-alias-label-tertiary)}
+.dssTermCount{font-size:12px;color:var(--dsw-alias-state-idle-primary)}
 .dssTermBody{min-height:0;flex:1;overflow:auto;padding:8px 10px 16px;font-family:ui-monospace,SFMono-Regular,"JetBrainsMono Nerd Font",Menlo,Consolas,monospace;font-size:12px;line-height:18px}
 .dssLine{margin:0;display:flex;gap:8px;align-items:baseline;content-visibility:auto;contain-intrinsic-size:18px}
 .dssPlain{gap:0}
 /* A wrapped line keeps the text column, so the output stays aligned with the
    command that produced it instead of running back to the left edge. */
-.dssTime{color:var(--dsw-alias-label-tertiary);flex:none;font-variant-numeric:tabular-nums;width:78px;text-align:right;padding-right:2px}
+.dssTime{color:var(--dsw-alias-state-idle-primary);flex:none;font-variant-numeric:tabular-nums;width:78px;text-align:right;padding-right:2px}
 .dssTermHost{flex:0 1 auto;font-weight:600;min-width:56px;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-right:6px}
 /* A wrapped line keeps the text column: the first line sits at the column
    edge, the continuation is indented, so the output stays aligned with the
@@ -128,11 +128,16 @@ window.__ModuleLoader__.load({
 .dssCmd{color:var(--dsw-alias-label-primary);font-weight:600}
 .dssOut{color:var(--dsw-alias-label-secondary,var(--dsw-alias-label-primary))}
 .dssErr{color:var(--dsw-alias-state-error-primary,var(--dsw-alias-label-primary))}
-.dssExit{color:var(--dsw-alias-label-tertiary)}
+.dssExit{color:var(--dsw-alias-state-idle-primary)}
 .dssExit[data-ok=false]{color:var(--dsw-alias-state-error-primary,var(--dsw-alias-label-primary))}
-.dssTermEmpty{display:flex;flex-direction:column;align-items:flex-start;gap:10px;color:var(--dsw-alias-label-tertiary)}
+.dssExit[data-ok=true]{color:var(--dsw-alias-state-success-primary,var(--dsw-alias-label-secondary))}
+/* A search hit is the one place the accent colour is painted behind text, so a
+   match inside a long line is findable without reading the whole line. */
+.dssMark{background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-bg-base);border-radius:2px;padding:0 1px}
+.dssTermHost{color:var(--dsw-alias-brand-primary,var(--dsw-alias-label-primary))}
+.dssTermEmpty{display:flex;flex-direction:column;align-items:flex-start;gap:10px;color:var(--dsw-alias-state-idle-primary)}
 .dssTermEmptyText{margin:0;white-space:pre-wrap}
-.dssNote{color:var(--dsw-alias-state-warning-primary,var(--dsw-alias-label-tertiary));font-style:italic}
+.dssNote{color:var(--dsw-alias-state-warn-primary,var(--dsw-alias-state-idle-primary));font-style:italic}
 .dssTermTools{display:flex;align-items:center;gap:6px;margin-left:auto;flex-wrap:wrap}
 .dssJump{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);z-index:2}
 `;
@@ -756,6 +761,23 @@ window.__ModuleLoader__.load({
     if (typeof event.at !== "number") return true;
     return event.at >= seen.at;
   }
+  function highlightSegments(text, needle) {
+    if (needle === "") return [{ text, hit: false }];
+    const target = needle.toLowerCase();
+    const lower = text.toLowerCase();
+    const parts = [];
+    let from = 0;
+    for (; ; ) {
+      const at = lower.indexOf(target, from);
+      if (at < 0) break;
+      if (at > from) parts.push({ text: text.slice(from, at), hit: false });
+      parts.push({ text: text.slice(at, at + target.length), hit: true });
+      from = at + target.length;
+    }
+    if (parts.length === 0) return [{ text, hit: false }];
+    if (from < text.length) parts.push({ text: text.slice(from), hit: false });
+    return parts;
+  }
   function createTerminalPage(jsx2, jsxs2, react) {
     return function SshTerminal(props) {
       const [rows, setRows] = react.useState(
@@ -860,6 +882,7 @@ window.__ModuleLoader__.load({
         return true;
       });
       const failures = visible.filter((row) => row.kind === "exit" && row.ok === false).length;
+      const matches = needle === "" ? 0 : visible.reduce((count, row) => count + highlightSegments(row.text, needle).filter((part) => part.hit).length, 0);
       const copyAll = () => {
         const text = visible.map((row) => [row.gutterTime, row.gutterHost, row.text].filter((part) => part !== "").join("  ")).join("\n");
         const done = navigator.clipboard?.writeText(text);
@@ -895,6 +918,7 @@ window.__ModuleLoader__.load({
                 children: state === "live" ? "\u5B9E\u65F6" : state === "closed" ? "\u5DF2\u65AD\u5F00\uFF0C\u6D4F\u89C8\u5668\u4F1A\u81EA\u52A8\u91CD\u8FDE" : state === "unsupported" ? "\u6B64\u6D4F\u89C8\u5668\u4E0D\u652F\u6301\u5B9E\u65F6\u6D41" : "\u8FDE\u63A5\u4E2D\u2026"
               }),
               jsx2("span", { className: "dssTermCount", children: `\xB7 ${visible.length} \u884C` }),
+              needle === "" ? null : jsx2("span", { className: "dssTermCount", children: `\xB7 ${matches} \u5904\u5339\u914D` }),
               failures > 0 ? jsx2("span", { className: "dssTermCount", children: `\xB7 ${failures} \u6761\u5931\u8D25` }) : null,
               copied !== "" ? jsx2("span", { className: "dssTermCount", role: "status", children: `\xB7 ${copied}` }) : null,
               jsxs2("div", {
@@ -991,7 +1015,9 @@ window.__ModuleLoader__.load({
                     jsx2("span", {
                       className: row.kind === "cmd" ? "dssCmd" : row.kind === "err" ? "dssErr" : row.kind === "exit" ? "dssExit" : row.kind === "note" ? "dssNote" : "dssOut",
                       "data-ok": row.kind === "exit" ? String(row.ok !== false) : void 0,
-                      children: row.text
+                      children: needle === "" ? row.text : highlightSegments(row.text, needle).map(
+                        (part, at) => part.hit ? jsx2("mark", { className: "dssMark", children: part.text }, at) : part.text
+                      )
                     })
                   ]
                 },

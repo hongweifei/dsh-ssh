@@ -8,6 +8,7 @@
  *
  *   node scripts/check-terminal.mjs
  */
+import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -15,7 +16,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const VIEW = await import(pathToFileURL(join(ROOT, 'src/client/terminal.js')).href)
 const LIVE = await import(pathToFileURL(join(ROOT, 'src/live.js')).href)
 
-const { rowsOf, alignRows, trimRows, splitLines, isNewer } = VIEW
+const { rowsOf, alignRows, trimRows, splitLines, isNewer, highlightSegments } = VIEW
 const { createLiveLog, startActivity } = LIVE
 
 let failures = 0
@@ -153,6 +154,56 @@ const check = (label, ok, detail = '') => {
     accepted.push(event.at)
   }
   check('a replay adds only what is new', accepted.join(',') === '800', accepted)
+}
+
+// --- a search term is marked where it appears -------------------------------
+{
+  const none = highlightSegments('hello world', '')
+  check('an empty search marks nothing', none.length === 1 && none[0].hit === false, none)
+
+  const miss = highlightSegments('hello', 'zzz')
+  check('a miss keeps the line whole', miss.length === 1 && miss[0].hit === false, miss)
+
+  const one = highlightSegments('run npm test', 'npm')
+  check('a hit splits the line', one.map((part) => part.text).join('') === 'run npm test', one)
+  check('exactly one part is marked', one.filter((part) => part.hit).length === 1, one)
+  check('the marked part is the term', one.find((part) => part.hit).text === 'npm', one)
+
+  const many = highlightSegments('aXaXa', 'x')
+  check('every occurrence is marked', many.filter((part) => part.hit).length === 2, many)
+  check('matching ignores case', highlightSegments('Npm', 'npm')[0].hit === true)
+
+  const edge = highlightSegments('npm', 'npm')
+  check('a whole-line match is marked', edge.length === 1 && edge[0].hit === true, edge)
+}
+
+// --- every colour comes from a token the theme actually defines -------------
+{
+  // The names the Client Theme provider reports for this DSH release. A typo here
+  // is invisible in source and silent at runtime, because an unknown custom
+  // property simply resolves to nothing.
+  const allowed = new Set([
+    '--dsw-alias-bg-base',
+    '--dsw-alias-bg-layer-1',
+    '--dsw-alias-bg-layer-2',
+    '--dsw-alias-bg-overlay',
+    '--dsw-alias-border-l1',
+    '--dsw-alias-border-l2',
+    '--dsw-alias-brand-primary',
+    '--dsw-alias-label-primary',
+    '--dsw-alias-label-secondary',
+    '--dsw-alias-state-error-primary',
+    '--dsw-alias-state-idle-primary',
+    '--dsw-alias-state-success-primary',
+    '--dsw-alias-state-warn-primary',
+    '--dsw-specific-sidebar-fill',
+  ])
+  const sheet = readFileSync(join(ROOT, 'src/client/css.js'), 'utf8')
+  const used = new Set([...sheet.matchAll(/--dsw-[a-z0-9-]+/g)].map((match) => match[0]))
+  // The header comment mentions the prefix in prose.
+  used.delete('--dsw-alias-')
+  const unknown = [...used].filter((name) => !allowed.has(name))
+  check('every custom property exists in the theme', unknown.length === 0, unknown)
 }
 
 console.log(failures === 0 ? '\nterminal checks passed' : `\n${failures} check(s) failed`)
