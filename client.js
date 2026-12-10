@@ -115,16 +115,16 @@ window.__ModuleLoader__.load({
 .dssDot[data-state=closed]{background:var(--dsw-alias-state-error-primary)}
 .dssTermCount{font-size:12px;color:var(--dsw-alias-state-idle-primary)}
 .dssTermBody{min-height:0;flex:1;overflow:auto;padding:8px 10px 16px;font-family:ui-monospace,SFMono-Regular,"JetBrainsMono Nerd Font",Menlo,Consolas,monospace;font-size:12px;line-height:18px}
-.dssLine{margin:0;display:flex;gap:8px;align-items:baseline;content-visibility:auto;contain-intrinsic-size:18px}
-.dssPlain{gap:0}
-/* A wrapped line keeps the text column, so the output stays aligned with the
-   command that produced it instead of running back to the left edge. */
-.dssTime{color:var(--dsw-alias-state-idle-primary);flex:none;font-variant-numeric:tabular-nums;width:78px;text-align:right;padding-right:2px}
-.dssTermHost{flex:0 1 auto;font-weight:600;min-width:56px;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-right:6px}
-/* A wrapped line keeps the text column: the first line sits at the column
-   edge, the continuation is indented, so the output stays aligned with the
-   command that produced it. */
-.dssCmd,.dssOut,.dssErr,.dssExit,.dssNote{flex:1;min-width:0;padding-left:14px;text-indent:-14px;white-space:pre-wrap;overflow-wrap:anywhere}
+.dssLine{margin:0;display:flex;gap:6px;align-items:baseline}
+.dssDropped{margin:0 0 6px;color:var(--dsw-alias-state-idle-primary);font-style:italic}
+/* A fixed narrow clock column, present on every row, so a command line and the
+   output beneath it begin at the same place. */
+.dssTime{color:var(--dsw-alias-state-idle-primary);flex:none;font-variant-numeric:tabular-nums;width:60px;text-align:right}
+.dssTermHost{display:inline-block;max-width:132px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom;margin-right:6px;font-weight:600;color:var(--dsw-alias-brand-primary,var(--dsw-alias-label-primary))}
+/* Output wraps inside this column. The host opens the command line it belongs
+   to instead of holding a column, which leaves the width to the output. */
+.dssBody{flex:1;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.dssCmd,.dssOut,.dssErr,.dssExit,.dssNote{white-space:pre-wrap;overflow-wrap:anywhere}
 .dssCmd{color:var(--dsw-alias-label-primary);font-weight:600}
 .dssOut{color:var(--dsw-alias-label-secondary,var(--dsw-alias-label-primary))}
 .dssErr{color:var(--dsw-alias-state-error-primary,var(--dsw-alias-label-primary))}
@@ -134,7 +134,6 @@ window.__ModuleLoader__.load({
 /* A search hit is the one place the accent colour is painted behind text, so a
    match inside a long line is findable without reading the whole line. */
 .dssMark{background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-bg-base);border-radius:2px;padding:0 1px}
-.dssTermHost{color:var(--dsw-alias-brand-primary,var(--dsw-alias-label-primary))}
 .dssTermEmpty{display:flex;flex-direction:column;align-items:flex-start;gap:10px;color:var(--dsw-alias-state-idle-primary)}
 .dssTermEmptyText{margin:0;white-space:pre-wrap}
 .dssNote{color:var(--dsw-alias-state-warn-primary,var(--dsw-alias-state-idle-primary));font-style:italic}
@@ -736,12 +735,12 @@ window.__ModuleLoader__.load({
     let host = "";
     return rows.map((row) => {
       if (row.host !== "") host = row.host;
-      const gutter = row.kind === "cmd" || row.kind === "exit";
+      const lead = row.kind === "cmd" || row.kind === "exit";
       return {
         ...row,
-        gutter,
-        gutterTime: gutter ? row.time : "",
-        gutterHost: gutter ? row.host : "",
+        clock: row.time,
+        lead,
+        gutterHost: lead ? row.host : "",
         hostOf: host
       };
     });
@@ -788,6 +787,7 @@ window.__ModuleLoader__.load({
       const [query, setQuery] = react.useState("");
       const [follow, setFollow] = react.useState(true);
       const [fresh, setFresh] = react.useState(0);
+      const [seen, setSeen] = react.useState(0);
       const [clearedAt, setClearedAt] = react.useState(0);
       const [copied, setCopied] = react.useState("");
       const bodyRef = react.useRef(null);
@@ -838,6 +838,7 @@ window.__ModuleLoader__.load({
           }
           if (added.length === 0) return;
           setRows((previous) => trimRows(previous.concat(added)));
+          setSeen((count) => count + added.length);
           setFresh((count) => count + added.length);
         };
         const source = new EventSource("/plugins/dsh-ssh/live");
@@ -884,7 +885,7 @@ window.__ModuleLoader__.load({
       const failures = visible.filter((row) => row.kind === "exit" && row.ok === false).length;
       const matches = needle === "" ? 0 : visible.reduce((count, row) => count + highlightSegments(row.text, needle).filter((part) => part.hit).length, 0);
       const copyAll = () => {
-        const text = visible.map((row) => [row.gutterTime, row.gutterHost, row.text].filter((part) => part !== "").join("  ")).join("\n");
+        const text = visible.map((row) => [row.clock, row.lead ? row.gutterHost : "", row.text].filter((part) => part !== "").join("  ")).join("\n");
         const done = navigator.clipboard?.writeText(text);
         if (done === void 0) {
           setCopied("\u590D\u5236\u5931\u8D25");
@@ -897,6 +898,7 @@ window.__ModuleLoader__.load({
       };
       const clear = () => {
         setRows([]);
+        setSeen(0);
         setFresh(0);
         setClearedAt(Date.now());
       };
@@ -993,37 +995,48 @@ window.__ModuleLoader__.load({
             role: "region",
             "aria-label": "\u7EC8\u7AEF\u8F93\u51FA",
             onScroll,
-            children: visible.length === 0 ? jsxs2("div", {
-              className: "dssTermEmpty",
-              children: [
-                jsx2("p", { className: "dssTermEmptyText", children: emptyText }),
-                rows.length > 0 ? jsx2("button", {
-                  type: "button",
-                  className: "dssBtn",
-                  onClick: resetFilters,
-                  children: "\u6E05\u9664\u7B5B\u9009\u6761\u4EF6"
-                }) : null
-              ]
-            }) : visible.map(
-              (row, index) => jsx2(
-                "p",
-                {
-                  className: row.gutter ? "dssLine" : "dssLine dssPlain",
-                  children: [
-                    row.gutter ? jsx2("span", { className: "dssTime", children: row.gutterTime }) : null,
-                    row.gutter ? jsx2("span", { className: "dssTermHost", title: row.gutterHost, children: row.gutterHost }) : null,
-                    jsx2("span", {
-                      className: row.kind === "cmd" ? "dssCmd" : row.kind === "err" ? "dssErr" : row.kind === "exit" ? "dssExit" : row.kind === "note" ? "dssNote" : "dssOut",
-                      "data-ok": row.kind === "exit" ? String(row.ok !== false) : void 0,
-                      children: needle === "" ? row.text : highlightSegments(row.text, needle).map(
-                        (part, at) => part.hit ? jsx2("mark", { className: "dssMark", children: part.text }, at) : part.text
-                      )
-                    })
-                  ]
-                },
-                index
+            children: [
+              // The view keeps a bounded scrollback, so it says where it begins
+              // rather than pretending the first visible line is the first line.
+              seen > rows.length ? jsx2("p", { className: "dssDropped", key: "dropped", children: `\u2026 \u66F4\u65E9\u7684 ${seen - rows.length} \u884C\u5DF2\u6EDA\u51FA\u89C6\u56FE` }) : null,
+              visible.length === 0 ? jsxs2("div", {
+                className: "dssTermEmpty",
+                key: "empty",
+                children: [
+                  jsx2("p", { className: "dssTermEmptyText", children: emptyText }),
+                  rows.length > 0 ? jsx2("button", {
+                    type: "button",
+                    className: "dssBtn",
+                    onClick: resetFilters,
+                    children: "\u6E05\u9664\u7B5B\u9009\u6761\u4EF6"
+                  }) : null
+                ]
+              }) : visible.map(
+                (row, index) => jsx2(
+                  "p",
+                  {
+                    className: "dssLine",
+                    key: index,
+                    children: [
+                      jsx2("span", { className: "dssTime", children: row.clock }),
+                      jsxs2("span", {
+                        className: "dssBody",
+                        children: [
+                          row.lead && row.gutterHost !== "" ? jsx2("span", { className: "dssTermHost", title: row.gutterHost, children: row.gutterHost }) : null,
+                          jsx2("span", {
+                            className: row.kind === "cmd" ? "dssCmd" : row.kind === "err" ? "dssErr" : row.kind === "exit" ? "dssExit" : row.kind === "note" ? "dssNote" : "dssOut",
+                            "data-ok": row.kind === "exit" ? String(row.ok !== false) : void 0,
+                            children: needle === "" ? row.text : highlightSegments(row.text, needle).map(
+                              (part, at) => part.hit ? jsx2("mark", { className: "dssMark", children: part.text }, at) : part.text
+                            )
+                          })
+                        ]
+                      })
+                    ]
+                  }
+                )
               )
-            )
+            ]
           })
         ]
       });

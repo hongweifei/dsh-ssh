@@ -29,10 +29,11 @@ const check = (label, ok, detail = '') => {
 {
   const start = { kind: 'start', at: Date.UTC(2026, 11, 10, 12, 0, 0), host: 'prod', tool: 'ssh_exec', detail: 'ls' }
   const rows = alignRows(rowsOf(start))
-  check('a command line carries time and host', rows[0].gutter === true && rows[0].gutterHost === 'prod', rows[0])
+  check('a command line carries its clock', rows[0].clock !== '' && rows[0].gutterHost === 'prod', rows[0])
+  check('a command line leads with its host', rows[0].lead === true, rows[0])
 
   const end = alignRows(rowsOf({ kind: 'end', at: Date.now(), host: 'prod', exitCode: 3, durationMs: 9, text: '' }))
-  check('an exit line carries the gutter', end[0].gutter === true, end[0])
+  check('an exit line leads with its host', end[0].lead === true, end[0])
   check('a failing exit is marked', end[0].ok === false, end[0])
   check('its host is still known', end[0].hostOf === 'prod', end[0].hostOf)
 }
@@ -43,9 +44,10 @@ const check = (label, ok, detail = '') => {
     { time: '12:00:00', host: 'prod', text: '$ ls', kind: 'cmd' },
     { time: '', host: 'prod', text: 'file', kind: 'out' },
   ])
-  check('output does not repeat the gutter', rows[1].gutter === false, rows[1])
+  check('output does not repeat the host', rows[1].lead === false, rows[1])
   check('output still knows its host', rows[1].hostOf === 'prod', rows[1].hostOf)
-  check('the command keeps its own', rows[0].gutterTime === '12:00:00', rows[0])
+  check('the command keeps its own clock', rows[0].clock === '12:00:00', rows[0])
+  check('output has no clock of its own', rows[1].clock === '', rows[1].clock)
 }
 
 // --- a filter keeps output rows, not just command rows ----------------------

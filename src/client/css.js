@@ -83,16 +83,16 @@ export const CSS = `
 .dssDot[data-state=closed]{background:var(--dsw-alias-state-error-primary)}
 .dssTermCount{font-size:12px;color:var(--dsw-alias-state-idle-primary)}
 .dssTermBody{min-height:0;flex:1;overflow:auto;padding:8px 10px 16px;font-family:ui-monospace,SFMono-Regular,"JetBrainsMono Nerd Font",Menlo,Consolas,monospace;font-size:12px;line-height:18px}
-.dssLine{margin:0;display:flex;gap:8px;align-items:baseline;content-visibility:auto;contain-intrinsic-size:18px}
-.dssPlain{gap:0}
-/* A wrapped line keeps the text column, so the output stays aligned with the
-   command that produced it instead of running back to the left edge. */
-.dssTime{color:var(--dsw-alias-state-idle-primary);flex:none;font-variant-numeric:tabular-nums;width:78px;text-align:right;padding-right:2px}
-.dssTermHost{flex:0 1 auto;font-weight:600;min-width:56px;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-right:6px}
-/* A wrapped line keeps the text column: the first line sits at the column
-   edge, the continuation is indented, so the output stays aligned with the
-   command that produced it. */
-.dssCmd,.dssOut,.dssErr,.dssExit,.dssNote{flex:1;min-width:0;padding-left:14px;text-indent:-14px;white-space:pre-wrap;overflow-wrap:anywhere}
+.dssLine{margin:0;display:flex;gap:6px;align-items:baseline}
+.dssDropped{margin:0 0 6px;color:var(--dsw-alias-state-idle-primary);font-style:italic}
+/* A fixed narrow clock column, present on every row, so a command line and the
+   output beneath it begin at the same place. */
+.dssTime{color:var(--dsw-alias-state-idle-primary);flex:none;font-variant-numeric:tabular-nums;width:60px;text-align:right}
+.dssTermHost{display:inline-block;max-width:132px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom;margin-right:6px;font-weight:600;color:var(--dsw-alias-brand-primary,var(--dsw-alias-label-primary))}
+/* Output wraps inside this column. The host opens the command line it belongs
+   to instead of holding a column, which leaves the width to the output. */
+.dssBody{flex:1;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.dssCmd,.dssOut,.dssErr,.dssExit,.dssNote{white-space:pre-wrap;overflow-wrap:anywhere}
 .dssCmd{color:var(--dsw-alias-label-primary);font-weight:600}
 .dssOut{color:var(--dsw-alias-label-secondary,var(--dsw-alias-label-primary))}
 .dssErr{color:var(--dsw-alias-state-error-primary,var(--dsw-alias-label-primary))}
@@ -102,7 +102,6 @@ export const CSS = `
 /* A search hit is the one place the accent colour is painted behind text, so a
    match inside a long line is findable without reading the whole line. */
 .dssMark{background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-bg-base);border-radius:2px;padding:0 1px}
-.dssTermHost{color:var(--dsw-alias-brand-primary,var(--dsw-alias-label-primary))}
 .dssTermEmpty{display:flex;flex-direction:column;align-items:flex-start;gap:10px;color:var(--dsw-alias-state-idle-primary)}
 .dssTermEmptyText{margin:0;white-space:pre-wrap}
 .dssNote{color:var(--dsw-alias-state-warn-primary,var(--dsw-alias-state-idle-primary));font-style:italic}

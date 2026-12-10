@@ -101,23 +101,27 @@ export function rowsOf(event) {
 }
 
 /**
- * Mark which lines carry the gutter, and remember the host every line came from.
+ * Work out what each line shows and which host it belongs to.
  *
- * Only a command and its exit line carry time and host. Output lines keep the full
- * width instead: the pane is narrow, and repeating the same host and clock on
- * hundreds of scrollback lines costs the column where the output should be. The
- * host is still tracked per line so the filter can decide on it.
+ * Every line keeps the same left column so the view reads as one stream: the
+ * clock occupies a fixed narrow column, present on a command and its exit line
+ * and blank elsewhere, and the text starts at the same place on every row. The
+ * host is not a column of its own; it opens the command line it belongs to, which
+ * leaves the rest of the width to the output.
+ *
+ * @returns rows carrying `clock` (what the column shows), `lead` (whether the
+ * host opens the line) and `hostOf` (the host this line came from, for filtering).
  */
 export function alignRows(rows) {
   let host = ''
   return rows.map((row) => {
     if (row.host !== '') host = row.host
-    const gutter = row.kind === 'cmd' || row.kind === 'exit'
+    const lead = row.kind === 'cmd' || row.kind === 'exit'
     return {
       ...row,
-      gutter,
-      gutterTime: gutter ? row.time : '',
-      gutterHost: gutter ? row.host : '',
+      clock: row.time,
+      lead,
+      gutterHost: lead ? row.host : '',
       hostOf: host,
     }
   })
@@ -201,6 +205,9 @@ export function createTerminalPage(jsx, jsxs, react) {
     const [query, setQuery] = react.useState('')
     const [follow, setFollow] = react.useState(true)
     const [fresh, setFresh] = react.useState(0)
+    // How many rows have ever been added, so the view can say when the oldest ones
+    // have scrolled out instead of silently beginning mid-stream.
+    const [seen, setSeen] = react.useState(0)
     const [clearedAt, setClearedAt] = react.useState(0)
     const [copied, setCopied] = react.useState('')
     const bodyRef = react.useRef(null)
@@ -261,6 +268,7 @@ export function createTerminalPage(jsx, jsxs, react) {
         }
         if (added.length === 0) return
         setRows((previous) => trimRows(previous.concat(added)))
+        setSeen((count) => count + added.length)
         setFresh((count) => count + added.length)
       }
       const source = new EventSource('/plugins/dsh-ssh/live')
@@ -315,7 +323,7 @@ export function createTerminalPage(jsx, jsxs, react) {
 
     const copyAll = () => {
       const text = visible
-        .map((row) => [row.gutterTime, row.gutterHost, row.text].filter((part) => part !== '').join('  '))
+        .map((row) => [row.clock, row.lead ? row.gutterHost : '', row.text].filter((part) => part !== '').join('  '))
         .join('\n')
       const done = navigator.clipboard?.writeText(text)
       if (done === undefined) {
@@ -330,6 +338,7 @@ export function createTerminalPage(jsx, jsxs, react) {
 
     const clear = () => {
       setRows([])
+      setSeen(0)
       setFresh(0)
       setClearedAt(Date.now())
     }
@@ -443,10 +452,16 @@ export function createTerminalPage(jsx, jsxs, react) {
           role: 'region',
           'aria-label': '终端输出',
           onScroll,
-          children:
+          children: [
+            // The view keeps a bounded scrollback, so it says where it begins
+            // rather than pretending the first visible line is the first line.
+            seen > rows.length
+              ? jsx('p', { className: 'dssDropped', key: 'dropped', children: `… 更早的 ${seen - rows.length} 行已滚出视图` })
+              : null,
             visible.length === 0
               ? jsxs('div', {
                   className: 'dssTermEmpty',
+                  key: 'empty',
                   children: [
                     jsx('p', { className: 'dssTermEmptyText', children: emptyText }),
                     rows.length > 0
@@ -463,39 +478,43 @@ export function createTerminalPage(jsx, jsxs, react) {
                   jsx(
                     'p',
                     {
-                      className: row.gutter ? 'dssLine' : 'dssLine dssPlain',
+                      className: 'dssLine',
+                      key: index,
                       children: [
-                        row.gutter
-                          ? jsx('span', { className: 'dssTime', children: row.gutterTime })
-                          : null,
-                        row.gutter
-                          ? jsx('span', { className: 'dssTermHost', title: row.gutterHost, children: row.gutterHost })
-                          : null,
-                        jsx('span', {
-                          className:
-                            row.kind === 'cmd'
-                              ? 'dssCmd'
-                              : row.kind === 'err'
-                                ? 'dssErr'
-                                : row.kind === 'exit'
-                                  ? 'dssExit'
-                                  : row.kind === 'note'
-                                    ? 'dssNote'
-                                    : 'dssOut',
-                          'data-ok': row.kind === 'exit' ? String(row.ok !== false) : undefined,
-                          children: needle === ''
-                            ? row.text
-                            : highlightSegments(row.text, needle).map((part, at) =>
-                                part.hit
-                                  ? jsx('mark', { className: 'dssMark', children: part.text }, at)
-                                  : part.text,
-                              ),
+                        jsx('span', { className: 'dssTime', children: row.clock }),
+                        jsxs('span', {
+                          className: 'dssBody',
+                          children: [
+                            row.lead && row.gutterHost !== ''
+                              ? jsx('span', { className: 'dssTermHost', title: row.gutterHost, children: row.gutterHost })
+                              : null,
+                            jsx('span', {
+                              className:
+                                row.kind === 'cmd'
+                                  ? 'dssCmd'
+                                  : row.kind === 'err'
+                                    ? 'dssErr'
+                                    : row.kind === 'exit'
+                                      ? 'dssExit'
+                                      : row.kind === 'note'
+                                        ? 'dssNote'
+                                        : 'dssOut',
+                              'data-ok': row.kind === 'exit' ? String(row.ok !== false) : undefined,
+                              children: needle === ''
+                                ? row.text
+                                : highlightSegments(row.text, needle).map((part, at) =>
+                                    part.hit
+                                      ? jsx('mark', { className: 'dssMark', children: part.text }, at)
+                                      : part.text,
+                                  ),
+                            }),
+                          ],
                         }),
                       ],
                     },
-                    index,
                   )
                 ),
+          ],
         }),
       ],
     })
