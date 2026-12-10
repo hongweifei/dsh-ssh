@@ -857,6 +857,7 @@ window.__ModuleLoader__.load({
   // src/client/entry.js
   function install(react) {
     setJsxFactory(jsx);
+    const TYPE_ID = "dsh-ssh";
     const KIND = "ssh-live";
     const tagId = "dsh-ssh/ui.css";
     if (typeof document !== "undefined" && document.querySelector(`style[data-plugin-css="${tagId}"]`) === null) {
@@ -929,7 +930,7 @@ window.__ModuleLoader__.load({
       );
       ctx.effect(
         () => ctx.sidebarRightTabs.register({
-          id: "dsh-ssh",
+          id: TYPE_ID,
           kind: KIND,
           multiple: false,
           title: () => "SSH \u7EC8\u7AEF",
@@ -945,20 +946,22 @@ window.__ModuleLoader__.load({
         }),
         "dsh-ssh.tab-kind"
       );
-      ctx.effect(
-        () => ctx.slots.inject(
-          "sidebar.right.pane.tab",
-          () => ctx.slots.register({ name: "sidebar.right.pane.tab", key: KIND }, SshTerminal)
-        ),
-        "dsh-ssh.tab-body"
-      );
-      ctx.effect(
-        () => ctx.slots.inject(
-          "sidebar.right.pane.tab.title",
-          () => ctx.slots.register({ name: "sidebar.right.pane.tab.title", key: KIND }, SshTerminalTitle)
-        ),
-        "dsh-ssh.tab-title"
-      );
+      for (const key of [TYPE_ID, KIND]) {
+        ctx.effect(
+          () => ctx.slots.inject(
+            "sidebar.right.pane.tab",
+            () => ctx.slots.register({ name: "sidebar.right.pane.tab", key }, SshTerminal)
+          ),
+          `dsh-ssh.tab-body.${key}`
+        );
+        ctx.effect(
+          () => ctx.slots.inject(
+            "sidebar.right.pane.tab.title",
+            () => ctx.slots.register({ name: "sidebar.right.pane.tab.title", key }, SshTerminalTitle)
+          ),
+          `dsh-ssh.tab-title.${key}`
+        );
+      }
     }
     return {
       apply,

@@ -8,11 +8,15 @@
  *
  * `react` comes from the loader, as the Harness provides it; the JSX runtime is
  * bundled, so the plugin needs nothing beyond the loader.
+ *
+ * esbuild is used through its JavaScript interface rather than a spawned `npx`:
+ * the executable name differs per platform, and spawning a `.cmd` shim on Windows
+ * fails without a shell.
  */
-import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
+import { build } from 'esbuild'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const entry = join(here, 'src', 'client', 'entry.js')
@@ -20,20 +24,16 @@ const template = join(here, 'src', 'client', 'bundle-template.js')
 const bundle = join(here, 'client.js')
 const temporary = join(here, 'node_modules', '.dsh-ssh-client-bundle.js')
 
-execFileSync(
-  'npx',
-  [
-    'esbuild',
-    entry,
-    '--bundle',
-    '--format=iife',
-    '--global-name=__dshSshClient',
-    `--outfile=${temporary}`,
-    '--external:react',
-    '--legal-comments=none',
-  ],
-  { cwd: here, stdio: 'inherit' },
-)
+await build({
+  entryPoints: [entry],
+  outfile: temporary,
+  bundle: true,
+  format: 'iife',
+  globalName: '__dshSshClient',
+  external: ['react'],
+  legalComments: 'none',
+  logLevel: 'warning',
+})
 
 const compiled = readFileSync(temporary, 'utf8')
 const shell = readFileSync(template, 'utf8')

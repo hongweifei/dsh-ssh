@@ -26,7 +26,15 @@ import { createTerminalPage } from './terminal.js'
  */
 export function install(react) {
   setJsxFactory(jsx)
-  /** Tab kind; the pane body and title slots are keyed by it. */
+  /**
+   * The tab type this plugin contributes.
+   *
+   * `TYPE_ID` is what the pane dispatches on: a tab body is rendered under the
+   * key of the type in force, which the dock reads as the definition's `id`. The
+   * body also answers to `KIND`, which the dock falls back to when no type is in
+   * force; registering both keeps the pane rendering in either case.
+   */
+  const TYPE_ID = 'dsh-ssh'
   const KIND = 'ssh-live'
 
   const tagId = 'dsh-ssh/ui.css'
@@ -116,7 +124,7 @@ export function install(react) {
     ctx.effect(
       () =>
         ctx.sidebarRightTabs.register({
-          id: 'dsh-ssh',
+          id: TYPE_ID,
           kind: KIND,
           multiple: false,
           title: () => 'SSH 终端',
@@ -132,20 +140,22 @@ export function install(react) {
         }),
       'dsh-ssh.tab-kind'
     )
-    ctx.effect(
-      () =>
-        ctx.slots.inject('sidebar.right.pane.tab', () =>
-          ctx.slots.register({ name: 'sidebar.right.pane.tab', key: KIND }, SshTerminal)
-        ),
-      'dsh-ssh.tab-body'
-    )
-    ctx.effect(
-      () =>
-        ctx.slots.inject('sidebar.right.pane.tab.title', () =>
-          ctx.slots.register({ name: 'sidebar.right.pane.tab.title', key: KIND }, SshTerminalTitle)
-        ),
-      'dsh-ssh.tab-title'
-    )
+    for (const key of [TYPE_ID, KIND]) {
+      ctx.effect(
+        () =>
+          ctx.slots.inject('sidebar.right.pane.tab', () =>
+            ctx.slots.register({ name: 'sidebar.right.pane.tab', key }, SshTerminal)
+          ),
+        `dsh-ssh.tab-body.${key}`
+      )
+      ctx.effect(
+        () =>
+          ctx.slots.inject('sidebar.right.pane.tab.title', () =>
+            ctx.slots.register({ name: 'sidebar.right.pane.tab.title', key }, SshTerminalTitle)
+          ),
+        `dsh-ssh.tab-title.${key}`
+      )
+    }
   }
 
   return {
