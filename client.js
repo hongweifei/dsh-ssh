@@ -108,14 +108,14 @@ window.__ModuleLoader__.load({
 .dssCode{font-family:ui-monospace,SFMono-Regular,"JetBrainsMono Nerd Font",Menlo,Consolas,monospace;font-size:12px;background:var(--dsw-alias-bg-layer-1);border:.5px solid var(--dsw-alias-border-l2);border-radius:6px;padding:8px 10px;white-space:pre-wrap;overflow:auto;color:var(--dsw-alias-label-primary);width:100%}
 
 /* ---------- terminal page ---------- */
-.dssTerm{display:flex;flex-direction:column;min-height:0;height:100%}
+.dssTerm{position:relative;display:flex;flex-direction:column;min-height:0;height:100%}
 .dssTermBar{display:flex;align-items:center;gap:8px;padding:6px 10px;border-bottom:.5px solid var(--dsw-alias-border-l2);flex:none;flex-wrap:wrap}
 .dssDot{width:7px;height:7px;border-radius:50%;background:var(--dsw-alias-label-tertiary);flex:none}
 .dssDot[data-state=live]{background:var(--dsw-alias-state-success-primary)}
 .dssDot[data-state=closed]{background:var(--dsw-alias-state-error-primary)}
 .dssTermCount{font-size:12px;color:var(--dsw-alias-label-tertiary)}
 .dssTermBody{min-height:0;flex:1;overflow:auto;padding:8px 10px 16px;font-family:ui-monospace,SFMono-Regular,"JetBrainsMono Nerd Font",Menlo,Consolas,monospace;font-size:12px;line-height:18px}
-.dssLine{margin:0;display:flex;gap:8px;align-items:baseline}
+.dssLine{margin:0;display:flex;gap:8px;align-items:baseline;content-visibility:auto;contain-intrinsic-size:18px}
 /* A wrapped line keeps the text column, so the output stays aligned with the
    command that produced it instead of running back to the left edge. */
 .dssTime{color:var(--dsw-alias-label-tertiary);flex:none;font-variant-numeric:tabular-nums;width:78px;text-align:right;padding-right:2px}
@@ -123,13 +123,17 @@ window.__ModuleLoader__.load({
 /* A wrapped line keeps the text column: the first line sits at the column
    edge, the continuation is indented, so the output stays aligned with the
    command that produced it. */
-.dssCmd,.dssOut,.dssErr,.dssExit{flex:1;min-width:0;padding-left:14px;text-indent:-14px}
+.dssCmd,.dssOut,.dssErr,.dssExit,.dssNote{flex:1;min-width:0;padding-left:14px;text-indent:-14px;white-space:pre-wrap;overflow-wrap:anywhere}
 .dssCmd{color:var(--dsw-alias-label-primary);font-weight:600}
 .dssOut{color:var(--dsw-alias-label-secondary,var(--dsw-alias-label-primary))}
 .dssErr{color:var(--dsw-alias-state-error-primary,var(--dsw-alias-label-primary))}
 .dssExit{color:var(--dsw-alias-label-tertiary)}
 .dssExit[data-ok=false]{color:var(--dsw-alias-state-error-primary,var(--dsw-alias-label-primary))}
-.dssTermEmpty{color:var(--dsw-alias-label-tertiary);margin:0;white-space:pre-wrap}
+.dssTermEmpty{display:flex;flex-direction:column;align-items:flex-start;gap:10px;color:var(--dsw-alias-label-tertiary)}
+.dssTermEmptyText{margin:0;white-space:pre-wrap}
+.dssNote{color:var(--dsw-alias-state-warning-primary,var(--dsw-alias-label-tertiary));font-style:italic}
+.dssTermTools{display:flex;align-items:center;gap:6px;margin-left:auto;flex-wrap:wrap}
+.dssJump{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);z-index:2}
 `;
 
   // src/client/jsx.js
@@ -674,9 +678,26 @@ window.__ModuleLoader__.load({
 
   // src/client/terminal.js
   var MAX_ROWS = 800;
+  var MAX_CHARS = 2e5;
+  var MAX_LINE_CHARS = 2e3;
+  var MAX_LINES_PER_EVENT = 200;
+  var BATCH_MS = 100;
+  var FOLLOW_SLACK_PX = 24;
+  function clockOf(at) {
+    const date = new Date(at);
+    return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}:${String(date.getSeconds()).padStart(2, "0")}`;
+  }
+  function lineRow(text, kind, host) {
+    const shown = text.length > MAX_LINE_CHARS ? `${text.slice(0, MAX_LINE_CHARS)}\u2026` : text;
+    return { time: "", host: host ?? "", text: shown, kind };
+  }
+  function splitLines(text, carry = "") {
+    const parts = `${carry}${text}`.split("\n");
+    const nextCarry = parts.pop() ?? "";
+    return { lines: parts.map((line) => line.replace(/\r$/, "")), carry: nextCarry.replace(/\r/g, "") };
+  }
   function rowsOf(event) {
-    const date = new Date(event.at);
-    const time = `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}:${String(date.getSeconds()).padStart(2, "0")}`;
+    const time = clockOf(event.at);
     const host = String(event.host ?? "remote");
     if (event.kind === "start") {
       const tool = String(event.tool ?? "");
@@ -686,21 +707,24 @@ window.__ModuleLoader__.load({
     if (event.kind === "end") {
       const ok = event.failed !== true && event.exitCode === 0;
       const status = event.failed === true ? "failed" : `exit ${event.exitCode}${event.timedOut === true ? " (timeout)" : ""}`;
-      const rows = [
-        { time, host, text: `\u21B3 ${status} \xB7 ${event.durationMs}ms`, kind: "exit", ok }
-      ];
-      if (typeof event.text === "string" && event.text !== "") {
-        for (const line of event.text.split("\n").slice(0, 20)) {
-          rows.push({ time: "", host: "", text: line, kind: "err" });
+      const rows = [{ time, host, text: `\u21B3 ${status} \xB7 ${event.durationMs}ms`, kind: "exit", ok }];
+      if (event.truncated === true) {
+        rows.push({ time: "", host, text: "\u6CE8\u610F\uFF1A\u8F93\u51FA\u8D85\u8FC7\u4E0A\u9650\uFF0C\u5DE5\u5177\u7ED3\u679C\u4E2D\u5DF2\u622A\u65AD", kind: "note" });
+      }
+      if (typeof event.signal === "string" && event.signal !== "") {
+        rows.push({ time: "", host, text: `\u4FE1\u53F7\uFF1A${event.signal}`, kind: "note" });
+      }
+      const text = typeof event.text === "string" ? event.text : "";
+      if (text !== "") {
+        const lines = text.split("\n");
+        for (const line of lines.slice(0, 20)) rows.push(lineRow(line, "err", host));
+        if (lines.length > 20) {
+          rows.push({ time: "", host, text: `\u2026 stderr \u53E6\u6709 ${lines.length - 20} \u884C\u672A\u663E\u793A\uFF0C\u5B8C\u6574\u5185\u5BB9\u5728\u5DE5\u5177\u7ED3\u679C\u91CC`, kind: "note" });
         }
       }
       return rows;
     }
-    const text = String(event.text ?? "");
-    if (text === "") return [];
-    const clean = text.endsWith("\n") ? text.slice(0, -1) : text;
-    const kind = event.stream === "stderr" ? "err" : "out";
-    return clean.split("\n").map((line) => ({ time: "", host: "", text: line, kind }));
+    return [];
   }
   function alignRows(rows) {
     let time = "";
@@ -711,22 +735,83 @@ window.__ModuleLoader__.load({
       return { ...row, gutterTime: time, gutterHost: host };
     });
   }
+  function trimRows(rows) {
+    let total = 0;
+    let keep = 0;
+    for (let index = rows.length - 1; index >= 0; index -= 1) {
+      total += rows[index].text.length;
+      if (keep > 0 && total > MAX_CHARS) break;
+      keep += 1;
+      if (keep >= MAX_ROWS) break;
+    }
+    return keep >= rows.length ? rows : rows.slice(rows.length - keep);
+  }
+  function isNewer(seen, event) {
+    if (typeof event.at !== "number") return true;
+    return event.at >= seen.at;
+  }
   function createTerminalPage(jsx2, jsxs2, react) {
     return function SshTerminal(props) {
       const [rows, setRows] = react.useState(
-        props.events === void 0 ? [] : props.events.flatMap(rowsOf)
+        props.events === void 0 ? [] : trimRows(props.events.flatMap(rowsOf))
       );
       const [state, setState] = react.useState(props.events === void 0 ? "connecting" : "live");
       const [filter, setFilter] = react.useState("");
       const [query, setQuery] = react.useState("");
       const [follow, setFollow] = react.useState(true);
-      const [cleared, setCleared] = react.useState(0);
+      const [fresh, setFresh] = react.useState(0);
+      const [clearedAt, setClearedAt] = react.useState(0);
+      const [copied, setCopied] = react.useState("");
       const bodyRef = react.useRef(null);
+      const lastSeenRef = react.useRef({ at: 0 });
+      const clearedRef = react.useRef(0);
+      react.useEffect(() => {
+        clearedRef.current = clearedAt;
+      }, [clearedAt]);
       react.useEffect(() => {
         if (typeof EventSource === "undefined") {
           setState("unsupported");
           return void 0;
         }
+        const gathered = [];
+        const carries = /* @__PURE__ */ new Map();
+        let timer = 0;
+        const flush = () => {
+          timer = 0;
+          if (gathered.length === 0) return;
+          const events = gathered.splice(0, gathered.length);
+          const added = [];
+          for (const event of events) {
+            if (event.kind === "chunk") {
+              const key = `${event.call ?? ""}\0${event.stream ?? "out"}`;
+              const { lines, carry } = splitLines(String(event.text ?? ""), carries.get(key) ?? "");
+              carries.set(key, carry);
+              const kind = event.stream === "stderr" ? "err" : "out";
+              const shown = lines.slice(0, MAX_LINES_PER_EVENT);
+              for (const line of shown) added.push(lineRow(line, kind, event.host));
+              if (lines.length > shown.length) {
+                added.push({
+                  time: "",
+                  host: String(event.host ?? ""),
+                  text: `\u2026\uFF08\u6B64\u6BB5\u8FD8\u6709 ${lines.length - shown.length} \u884C\u672A\u663E\u793A\uFF09`,
+                  kind: "note"
+                });
+              }
+              continue;
+            }
+            if (event.kind === "end") {
+              for (const [key, carry] of carries) {
+                if (carry === "" || !key.startsWith(`${event.call ?? ""}\0`)) continue;
+                added.push(lineRow(carry, "out", event.host));
+                carries.delete(key);
+              }
+            }
+            added.push(...rowsOf(event));
+          }
+          if (added.length === 0) return;
+          setRows((previous) => trimRows(previous.concat(added)));
+          setFresh((count) => count + added.length);
+        };
         const source = new EventSource("/plugins/dsh-ssh/live");
         source.onopen = () => setState("live");
         source.onerror = () => setState("closed");
@@ -737,109 +822,168 @@ window.__ModuleLoader__.load({
           } catch {
             return;
           }
-          const fresh = rowsOf(event);
-          if (fresh.length === 0) return;
-          setRows((previous) => {
-            const next = previous.concat(fresh);
-            return next.length > MAX_ROWS ? next.slice(next.length - MAX_ROWS) : next;
-          });
+          if (!isNewer(lastSeenRef.current, event)) return;
+          if (typeof event.at === "number") lastSeenRef.current = { at: event.at };
+          if (clearedRef.current > 0 && typeof event.at === "number" && event.at <= clearedRef.current) return;
+          gathered.push(event);
+          if (timer === 0) timer = setTimeout(flush, BATCH_MS);
         };
-        return () => source.close();
+        return () => {
+          clearTimeout(timer);
+          flush();
+          source.close();
+        };
       }, []);
       react.useEffect(() => {
         const body = bodyRef.current;
         if (body !== null && follow) body.scrollTop = body.scrollHeight;
       }, [rows, follow]);
-      const hosts = Array.from(new Set(rows.map((row) => row.host).filter(Boolean))).sort();
-      const visible = alignRows(
-        rows.filter((row) => {
-          if (filter !== "" && row.host !== "" && row.host !== filter) return false;
-          if (query !== "" && !row.text.toLowerCase().includes(query.toLowerCase())) return false;
-          return true;
-        })
-      );
-      const errors = rows.filter((row) => row.kind === "err" && row.ok !== true).length;
-      const copyAll = () => {
-        const text = visible.map((row) => row.text).join("\n");
-        void navigator.clipboard?.writeText(text);
+      const onScroll = () => {
+        const body = bodyRef.current;
+        if (body === null) return;
+        const atBottom = body.scrollHeight - body.scrollTop - body.clientHeight <= FOLLOW_SLACK_PX;
+        setFollow(atBottom);
+        if (atBottom) setFresh(0);
       };
+      const allRows = alignRows(rows);
+      const hosts = Array.from(new Set(allRows.map((row) => row.gutterHost).filter(Boolean))).sort();
+      const needle = query.trim().toLowerCase();
+      const visible = allRows.filter((row) => {
+        if (filter !== "" && row.gutterHost !== filter) return false;
+        if (needle !== "" && !row.text.toLowerCase().includes(needle)) return false;
+        return true;
+      });
+      const failures = visible.filter((row) => row.kind === "exit" && row.ok === false).length;
+      const copyAll = () => {
+        const text = visible.map((row) => [row.gutterTime, row.gutterHost, row.text].filter((part) => part !== "").join("  ")).join("\n");
+        const done = navigator.clipboard?.writeText(text);
+        if (done === void 0) {
+          setCopied("\u590D\u5236\u5931\u8D25");
+          return;
+        }
+        done.then(
+          () => setCopied(`\u5DF2\u590D\u5236 ${visible.length} \u884C`),
+          () => setCopied("\u590D\u5236\u5931\u8D25")
+        );
+      };
+      const clear = () => {
+        setRows([]);
+        setFresh(0);
+        setClearedAt(Date.now());
+      };
+      const resetFilters = () => {
+        setFilter("");
+        setQuery("");
+      };
+      const emptyText = rows.length > 0 ? "\u6CA1\u6709\u7B26\u5408\u5F53\u524D\u7B5B\u9009\u6761\u4EF6\u7684\u884C\u3002" : clearedAt > 0 ? "\u5DF2\u6E05\u7A7A\u89C6\u56FE\u3002\u6700\u8FD1\u7684\u6D3B\u52A8\u4ECD\u4FDD\u7559\u5728\u670D\u52A1\u7AEF\uFF0C\u5237\u65B0\u9875\u9762\u540E\u4F1A\u91CD\u65B0\u663E\u793A\u3002" : "\u7B49\u5F85 SSH \u6D3B\u52A8\u2026\n\u6A21\u578B\u8C03\u7528 ssh_exec / ssh_upload / ssh_download \u65F6\uFF0C\u8FD9\u91CC\u4F1A\u50CF\u771F\u5B9E\u7EC8\u7AEF\u4E00\u6837\u9010\u884C\u663E\u793A\u547D\u4EE4\u4E0E\u8F93\u51FA\u3002";
       return jsxs2("section", {
         className: "dssTerm",
         children: [
           jsxs2("header", {
             className: "dssTermBar",
             children: [
-              jsx2("span", { className: "dssDot", "data-state": state }),
+              jsx2("span", { className: "dssDot", "data-state": state, "aria-hidden": "true" }),
               jsx2("span", {
                 className: "dssTermCount",
-                children: state === "live" ? "\u5B9E\u65F6" : state === "closed" ? "\u5DF2\u65AD\u5F00\uFF0C\u91CD\u8BD5\u4E2D" : state === "unsupported" ? "\u6B64\u6D4F\u89C8\u5668\u4E0D\u652F\u6301\u5B9E\u65F6\u6D41" : "\u8FDE\u63A5\u4E2D\u2026"
+                role: "status",
+                children: state === "live" ? "\u5B9E\u65F6" : state === "closed" ? "\u5DF2\u65AD\u5F00\uFF0C\u6D4F\u89C8\u5668\u4F1A\u81EA\u52A8\u91CD\u8FDE" : state === "unsupported" ? "\u6B64\u6D4F\u89C8\u5668\u4E0D\u652F\u6301\u5B9E\u65F6\u6D41" : "\u8FDE\u63A5\u4E2D\u2026"
               }),
               jsx2("span", { className: "dssTermCount", children: `\xB7 ${visible.length} \u884C` }),
-              errors > 0 ? jsx2("span", { className: "dssTermCount", children: `\xB7 ${errors} \u6761\u9519\u8BEF` }) : null,
+              failures > 0 ? jsx2("span", { className: "dssTermCount", children: `\xB7 ${failures} \u6761\u5931\u8D25` }) : null,
+              copied !== "" ? jsx2("span", { className: "dssTermCount", role: "status", children: `\xB7 ${copied}` }) : null,
               jsxs2("div", {
-                className: "dssTermBar",
-                style: { marginLeft: "auto", gap: "6px" },
+                className: "dssTermTools",
                 children: [
-                  hosts.length > 0 ? jsx2("select", {
+                  jsx2("select", {
                     className: "dssInput",
-                    style: { width: "auto", colorScheme: "dark" },
+                    style: { width: "auto" },
                     value: filter,
+                    disabled: hosts.length === 0,
+                    "aria-label": "\u6309\u4E3B\u673A\u7B5B\u9009",
                     onChange: (event) => setFilter(event.target.value),
                     children: [
                       jsx2("option", { value: "", children: "\u5168\u90E8\u4E3B\u673A" }),
                       ...hosts.map((host) => jsx2("option", { value: host, children: host }, host))
                     ]
-                  }) : null,
+                  }),
                   jsx2("input", {
                     className: "dssInput",
                     style: { width: "140px" },
                     type: "search",
                     value: query,
                     placeholder: "\u641C\u7D22\u8F93\u51FA",
+                    "aria-label": "\u641C\u7D22\u7EC8\u7AEF\u8F93\u51FA",
                     onChange: (event) => setQuery(event.target.value)
                   }),
                   jsx2("button", {
                     type: "button",
                     className: "dssBtn",
                     "aria-pressed": follow ? "true" : "false",
-                    onClick: () => setFollow((previous) => !previous),
-                    children: follow ? "\u8DDF\u968F\u6700\u65B0" : "\u5DF2\u6682\u505C\u8DDF\u968F"
+                    onClick: () => {
+                      setFollow(true);
+                      setFresh(0);
+                      const body = bodyRef.current;
+                      if (body !== null) body.scrollTop = body.scrollHeight;
+                    },
+                    children: "\u8DDF\u968F\u6700\u65B0"
                   }),
                   jsx2("button", {
                     type: "button",
                     className: "dssBtn",
+                    disabled: visible.length === 0,
                     onClick: copyAll,
                     children: "\u590D\u5236"
                   }),
                   jsx2("button", {
                     type: "button",
                     className: "dssBtn",
-                    onClick: () => {
-                      setRows([]);
-                      setCleared((count) => count + 1);
-                    },
-                    children: "\u6E05\u7A7A"
+                    disabled: rows.length === 0,
+                    onClick: clear,
+                    children: "\u6E05\u7A7A\u89C6\u56FE"
                   })
                 ]
               })
             ]
           }),
+          !follow && fresh > 0 ? jsx2("button", {
+            type: "button",
+            className: "dssJump",
+            onClick: () => {
+              setFollow(true);
+              setFresh(0);
+              const body = bodyRef.current;
+              if (body !== null) body.scrollTop = body.scrollHeight;
+            },
+            children: `\u2193 ${fresh} \u884C\u65B0\u5185\u5BB9`
+          }) : null,
           jsx2("div", {
             className: "dssTermBody",
             ref: bodyRef,
-            children: visible.length === 0 ? jsx2("p", {
+            tabIndex: 0,
+            role: "region",
+            "aria-label": "\u7EC8\u7AEF\u8F93\u51FA",
+            onScroll,
+            children: visible.length === 0 ? jsxs2("div", {
               className: "dssTermEmpty",
-              children: rows.length === 0 ? "\u7B49\u5F85 SSH \u6D3B\u52A8\u2026\n\u6A21\u578B\u8C03\u7528 ssh_exec / ssh_upload / ssh_download \u65F6\uFF0C\u8FD9\u91CC\u4F1A\u50CF\u771F\u5B9E\u7EC8\u7AEF\u4E00\u6837\u9010\u884C\u663E\u793A\u547D\u4EE4\u4E0E\u8F93\u51FA\u3002" : "\u6CA1\u6709\u7B26\u5408\u5F53\u524D\u7B5B\u9009\u6761\u4EF6\u7684\u884C\u3002"
+              children: [
+                jsx2("p", { className: "dssTermEmptyText", children: emptyText }),
+                rows.length > 0 ? jsx2("button", {
+                  type: "button",
+                  className: "dssBtn",
+                  onClick: resetFilters,
+                  children: "\u6E05\u9664\u7B5B\u9009\u6761\u4EF6"
+                }) : null
+              ]
             }) : visible.map(
               (row, index) => jsx2(
                 "p",
                 {
                   className: "dssLine",
                   children: [
-                    jsx2("span", { className: "dssTime", children: row.gutterTime ?? row.time }),
-                    jsx2("span", { className: "dssTermHost", children: row.gutterHost ?? row.host }),
+                    jsx2("span", { className: "dssTime", children: row.gutterTime }),
+                    jsx2("span", { className: "dssTermHost", title: row.gutterHost, children: row.gutterHost }),
                     jsx2("span", {
-                      className: row.kind === "cmd" ? "dssCmd" : row.kind === "err" ? "dssErr" : row.kind === "exit" ? "dssExit" : "dssOut",
+                      className: row.kind === "cmd" ? "dssCmd" : row.kind === "err" ? "dssErr" : row.kind === "exit" ? "dssExit" : row.kind === "note" ? "dssNote" : "dssOut",
                       "data-ok": row.kind === "exit" ? String(row.ok !== false) : void 0,
                       children: row.text
                     })

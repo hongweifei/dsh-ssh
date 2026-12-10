@@ -76,14 +76,14 @@ export const CSS = `
 .dssCode{font-family:ui-monospace,SFMono-Regular,"JetBrainsMono Nerd Font",Menlo,Consolas,monospace;font-size:12px;background:var(--dsw-alias-bg-layer-1);border:.5px solid var(--dsw-alias-border-l2);border-radius:6px;padding:8px 10px;white-space:pre-wrap;overflow:auto;color:var(--dsw-alias-label-primary);width:100%}
 
 /* ---------- terminal page ---------- */
-.dssTerm{display:flex;flex-direction:column;min-height:0;height:100%}
+.dssTerm{position:relative;display:flex;flex-direction:column;min-height:0;height:100%}
 .dssTermBar{display:flex;align-items:center;gap:8px;padding:6px 10px;border-bottom:.5px solid var(--dsw-alias-border-l2);flex:none;flex-wrap:wrap}
 .dssDot{width:7px;height:7px;border-radius:50%;background:var(--dsw-alias-label-tertiary);flex:none}
 .dssDot[data-state=live]{background:var(--dsw-alias-state-success-primary)}
 .dssDot[data-state=closed]{background:var(--dsw-alias-state-error-primary)}
 .dssTermCount{font-size:12px;color:var(--dsw-alias-label-tertiary)}
 .dssTermBody{min-height:0;flex:1;overflow:auto;padding:8px 10px 16px;font-family:ui-monospace,SFMono-Regular,"JetBrainsMono Nerd Font",Menlo,Consolas,monospace;font-size:12px;line-height:18px}
-.dssLine{margin:0;display:flex;gap:8px;align-items:baseline}
+.dssLine{margin:0;display:flex;gap:8px;align-items:baseline;content-visibility:auto;contain-intrinsic-size:18px}
 /* A wrapped line keeps the text column, so the output stays aligned with the
    command that produced it instead of running back to the left edge. */
 .dssTime{color:var(--dsw-alias-label-tertiary);flex:none;font-variant-numeric:tabular-nums;width:78px;text-align:right;padding-right:2px}
@@ -91,11 +91,15 @@ export const CSS = `
 /* A wrapped line keeps the text column: the first line sits at the column
    edge, the continuation is indented, so the output stays aligned with the
    command that produced it. */
-.dssCmd,.dssOut,.dssErr,.dssExit{flex:1;min-width:0;padding-left:14px;text-indent:-14px}
+.dssCmd,.dssOut,.dssErr,.dssExit,.dssNote{flex:1;min-width:0;padding-left:14px;text-indent:-14px;white-space:pre-wrap;overflow-wrap:anywhere}
 .dssCmd{color:var(--dsw-alias-label-primary);font-weight:600}
 .dssOut{color:var(--dsw-alias-label-secondary,var(--dsw-alias-label-primary))}
 .dssErr{color:var(--dsw-alias-state-error-primary,var(--dsw-alias-label-primary))}
 .dssExit{color:var(--dsw-alias-label-tertiary)}
 .dssExit[data-ok=false]{color:var(--dsw-alias-state-error-primary,var(--dsw-alias-label-primary))}
-.dssTermEmpty{color:var(--dsw-alias-label-tertiary);margin:0;white-space:pre-wrap}
+.dssTermEmpty{display:flex;flex-direction:column;align-items:flex-start;gap:10px;color:var(--dsw-alias-label-tertiary)}
+.dssTermEmptyText{margin:0;white-space:pre-wrap}
+.dssNote{color:var(--dsw-alias-state-warning-primary,var(--dsw-alias-label-tertiary));font-style:italic}
+.dssTermTools{display:flex;align-items:center;gap:6px;margin-left:auto;flex-wrap:wrap}
+.dssJump{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);z-index:2}
 `

@@ -11,6 +11,15 @@
 const DEFAULT_LIMIT = 400
 
 /**
+ * Share of the buffer that one command's output may occupy.
+ *
+ * A single command can stream thousands of chunks. Without a per-command bound
+ * they evict the `start` and `end` events that give every other command its
+ * context, and the panel then opens on a fragment with no command line above it.
+ */
+const CHUNK_SHARE = 0.5
+
+/**
  * Create one bounded, subscribable activity log.
  * @param root0 - options.
  * @param root0.limit - maximum retained events (oldest dropped first).
@@ -20,11 +29,44 @@ export function createLiveLog({ limit = DEFAULT_LIMIT } = {}) {
   const listeners = new Set()
   let seq = 0
 
-  /** Append one event and fan it out to subscribers. */
+  /**
+   * Drop the oldest chunk.
+   *
+   * Trimming prefers output over structure: a missing chunk costs a few lines of
+   * scrollback, while a missing `start` costs the command that produced them.
+   *
+   * @returns whether a chunk was dropped.
+   */
+  function dropOldestChunk() {
+    const index = events.findIndex((event) => event.kind === 'chunk')
+    if (index < 0) return false
+    events.splice(index, 1)
+    return true
+  }
+
+  /**
+   * Append one event and fan it out to subscribers.
+   *
+   * The log sequence is assigned last so it wins over any field of the same name
+   * carried by the event. A command's own identity travels as `call`, because the
+   * two numbering schemes answer different questions and a shared name made every
+   * event of one command look like the same log position.
+   */
   function push(event) {
-    const entry = { seq: (seq += 1), at: Date.now(), ...event }
+    const entry = { at: Date.now(), ...event, seq: (seq += 1) }
     events.push(entry)
-    if (events.length > limit) events.splice(0, events.length - limit)
+    const chunkBudget = Math.max(1, Math.floor(limit * CHUNK_SHARE))
+    if (event.kind === 'chunk') {
+      // Keep one command's stream from monopolizing the retained window.
+      let chunks = events.reduce((count, item) => count + (item.kind === 'chunk' ? 1 : 0), 0)
+      while (chunks > chunkBudget) {
+        if (!dropOldestChunk()) break
+        chunks -= 1
+      }
+    }
+    while (events.length > limit) {
+      if (!dropOldestChunk()) events.shift()
+    }
     for (const listener of listeners) {
       try {
         listener(entry)
@@ -44,12 +86,21 @@ export function createLiveLog({ limit = DEFAULT_LIMIT } = {}) {
       listeners.add(listener)
       return () => listeners.delete(listener)
     },
-    /** Current sequence number (used by the client's reconnect marker). */
+    /** Sequence number of the most recent event. */
     get seq() {
       return seq
     },
   }
 }
+
+/**
+ * Longest single chunk kept for the viewer.
+ *
+ * A command may emit tens of kilobytes in one read. The viewer exists to show
+ * what is happening, not to be the record — the tool result keeps the full output
+ * — so an outsized chunk is shortened and marked rather than shipped whole.
+ */
+const MAX_CHUNK_TEXT = 4000
 
 /**
  * One tool call's view of the activity log: a start event, streamed chunks, and
@@ -59,14 +110,17 @@ export function createLiveLog({ limit = DEFAULT_LIMIT } = {}) {
  */
 export function startActivity(live, { host, tool, detail }) {
   const startedAt = Date.now()
-  let seq
+  let call
   if (live !== undefined) {
-    seq = live.push({ kind: 'start', host, tool, detail }).seq
+    call = live.push({ kind: 'start', host, tool, detail }).seq
   }
   return {
     chunk(stream, text) {
       if (live === undefined || text === '') return
-      live.push({ kind: 'chunk', host, tool, detail, seq, stream, text })
+      const shown = text.length > MAX_CHUNK_TEXT
+        ? `${text.slice(0, MAX_CHUNK_TEXT)}\n…（输出较长，此段已截断）\n`
+        : text
+      live.push({ kind: 'chunk', host, tool, detail, call, stream, text: shown })
     },
     end(result) {
       if (live === undefined) return
@@ -75,7 +129,7 @@ export function startActivity(live, { host, tool, detail }) {
         host,
         tool,
         detail,
-        seq,
+        call,
         exitCode: result?.exitCode,
         timedOut: result?.timedOut === true,
         signal: result?.signal ?? '',
@@ -92,7 +146,7 @@ export function startActivity(live, { host, tool, detail }) {
         host,
         tool,
         detail,
-        seq,
+        call,
         exitCode: null,
         failed: true,
         durationMs: Date.now() - startedAt,
