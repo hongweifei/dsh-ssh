@@ -116,10 +116,11 @@ window.__ModuleLoader__.load({
 .dssTermCount{font-size:12px;color:var(--dsw-alias-label-tertiary)}
 .dssTermBody{min-height:0;flex:1;overflow:auto;padding:8px 10px 16px;font-family:ui-monospace,SFMono-Regular,"JetBrainsMono Nerd Font",Menlo,Consolas,monospace;font-size:12px;line-height:18px}
 .dssLine{margin:0;display:flex;gap:8px;align-items:baseline;content-visibility:auto;contain-intrinsic-size:18px}
+.dssPlain{gap:0}
 /* A wrapped line keeps the text column, so the output stays aligned with the
    command that produced it instead of running back to the left edge. */
 .dssTime{color:var(--dsw-alias-label-tertiary);flex:none;font-variant-numeric:tabular-nums;width:78px;text-align:right;padding-right:2px}
-.dssTermHost{flex:none;font-weight:600;width:48px;max-width:48px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-right:6px}
+.dssTermHost{flex:0 1 auto;font-weight:600;min-width:56px;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-right:6px}
 /* A wrapped line keeps the text column: the first line sits at the column
    edge, the continuation is indented, so the output stays aligned with the
    command that produced it. */
@@ -727,12 +728,17 @@ window.__ModuleLoader__.load({
     return [];
   }
   function alignRows(rows) {
-    let time = "";
     let host = "";
     return rows.map((row) => {
-      if (row.time !== "") time = row.time;
       if (row.host !== "") host = row.host;
-      return { ...row, gutterTime: time, gutterHost: host };
+      const gutter = row.kind === "cmd" || row.kind === "exit";
+      return {
+        ...row,
+        gutter,
+        gutterTime: gutter ? row.time : "",
+        gutterHost: gutter ? row.host : "",
+        hostOf: host
+      };
     });
   }
   function trimRows(rows) {
@@ -846,10 +852,10 @@ window.__ModuleLoader__.load({
         if (atBottom) setFresh(0);
       };
       const allRows = alignRows(rows);
-      const hosts = Array.from(new Set(allRows.map((row) => row.gutterHost).filter(Boolean))).sort();
+      const hosts = Array.from(new Set(allRows.map((row) => row.hostOf).filter(Boolean))).sort();
       const needle = query.trim().toLowerCase();
       const visible = allRows.filter((row) => {
-        if (filter !== "" && row.gutterHost !== filter) return false;
+        if (filter !== "" && row.hostOf !== filter) return false;
         if (needle !== "" && !row.text.toLowerCase().includes(needle)) return false;
         return true;
       });
@@ -978,10 +984,10 @@ window.__ModuleLoader__.load({
               (row, index) => jsx2(
                 "p",
                 {
-                  className: "dssLine",
+                  className: row.gutter ? "dssLine" : "dssLine dssPlain",
                   children: [
-                    jsx2("span", { className: "dssTime", children: row.gutterTime }),
-                    jsx2("span", { className: "dssTermHost", title: row.gutterHost, children: row.gutterHost }),
+                    row.gutter ? jsx2("span", { className: "dssTime", children: row.gutterTime }) : null,
+                    row.gutter ? jsx2("span", { className: "dssTermHost", title: row.gutterHost, children: row.gutterHost }) : null,
                     jsx2("span", {
                       className: row.kind === "cmd" ? "dssCmd" : row.kind === "err" ? "dssErr" : row.kind === "exit" ? "dssExit" : row.kind === "note" ? "dssNote" : "dssOut",
                       "data-ok": row.kind === "exit" ? String(row.ok !== false) : void 0,

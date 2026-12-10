@@ -101,16 +101,25 @@ export function rowsOf(event) {
 }
 
 /**
- * Give every output line the gutter of the command it belongs to, so the columns
- * stay aligned and a filtered view still knows which host produced a line.
+ * Mark which lines carry the gutter, and remember the host every line came from.
+ *
+ * Only a command and its exit line carry time and host. Output lines keep the full
+ * width instead: the pane is narrow, and repeating the same host and clock on
+ * hundreds of scrollback lines costs the column where the output should be. The
+ * host is still tracked per line so the filter can decide on it.
  */
 export function alignRows(rows) {
-  let time = ''
   let host = ''
   return rows.map((row) => {
-    if (row.time !== '') time = row.time
     if (row.host !== '') host = row.host
-    return { ...row, gutterTime: time, gutterHost: host }
+    const gutter = row.kind === 'cmd' || row.kind === 'exit'
+    return {
+      ...row,
+      gutter,
+      gutterTime: gutter ? row.time : '',
+      gutterHost: gutter ? row.host : '',
+      hostOf: host,
+    }
   })
 }
 
@@ -264,10 +273,10 @@ export function createTerminalPage(jsx, jsxs, react) {
     }
 
     const allRows = alignRows(rows)
-    const hosts = Array.from(new Set(allRows.map((row) => row.gutterHost).filter(Boolean))).sort()
+    const hosts = Array.from(new Set(allRows.map((row) => row.hostOf).filter(Boolean))).sort()
     const needle = query.trim().toLowerCase()
     const visible = allRows.filter((row) => {
-      if (filter !== '' && row.gutterHost !== filter) return false
+      if (filter !== '' && row.hostOf !== filter) return false
       if (needle !== '' && !row.text.toLowerCase().includes(needle)) return false
       return true
     })
@@ -422,10 +431,14 @@ export function createTerminalPage(jsx, jsxs, react) {
                   jsx(
                     'p',
                     {
-                      className: 'dssLine',
+                      className: row.gutter ? 'dssLine' : 'dssLine dssPlain',
                       children: [
-                        jsx('span', { className: 'dssTime', children: row.gutterTime }),
-                        jsx('span', { className: 'dssTermHost', title: row.gutterHost, children: row.gutterHost }),
+                        row.gutter
+                          ? jsx('span', { className: 'dssTime', children: row.gutterTime })
+                          : null,
+                        row.gutter
+                          ? jsx('span', { className: 'dssTermHost', title: row.gutterHost, children: row.gutterHost })
+                          : null,
                         jsx('span', {
                           className:
                             row.kind === 'cmd'

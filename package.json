@@ -53,7 +53,8 @@
     "mcp": "node mcp.js",
     "gui": "node cli.js gui",
     "build": "node build-client.mjs",
-    "check:schema": "node scripts/check-schema.mjs"
+    "check:schema": "node scripts/check-schema.mjs",
+    "check:terminal": "node scripts/check-terminal.mjs"
   },
   "dependencies": {
     "@deepseek-ai/schemastery": "~3.18.5"
