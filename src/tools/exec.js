@@ -10,6 +10,7 @@ import { diagnoseConnectionFailure, withConnectionRetry } from '../base/retry.js
 import { diagnoseSudo, elevateCommand, redact, resolveSudoPassword } from '../ssh/sudo.js'
 import { DEFAULT_INTERVAL_SEC, MAX_WAIT_SEC, MIN_WAIT_SEC, waitForCondition } from '../ssh/wait.js'
 import { HOST_SCHEMA, asRecord, requireString, textBlock, textOf } from './support/definition.js'
+import { resolveTarget } from './support/target.js'
 
 /** Human-readable note for a stream heading: `truncated, gbk`, `gbk`, or ''. */
 function streamLabel(truncated, encoding) {
@@ -207,13 +208,10 @@ function sshExecTool(getConfig, askpass, live, detector, sessions) {
     },
     isConcurrencySafe: () => true,
     async execute(args, exec) {
-      const { config } = getConfig()
       const input = asRecord(args, 'ssh_exec', ['host', 'command', 'timeoutMs', 'fresh', 'sudo', 'waitFor', 'waitSec', 'waitIntervalSec'])
-      const configured = requireHost(config, requireString(input, 'host', 'ssh_exec'))
+      const { config, configured, connection, host } = await resolveTarget(getConfig, askpass, detector, input, 'ssh_exec')
       const rawCommand = requireString(input, 'command', 'ssh_exec')
       const timeoutMs = positiveInt(input.timeoutMs, configured.commandTimeoutMs)
-      const connection = await connectionFor(configured, askpass)
-      const host = await resolveHostOs(config, configured, connection, detector)
       // Elevation is a Linux/macOS concept here: Windows hosts already log in as
       // an elevated administrator, and UAC cannot be answered without a desktop.
       const wantsSudo = input.sudo === true

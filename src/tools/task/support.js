@@ -1,14 +1,12 @@
 /**
  * What the background-task tools share: the state they report, how a task identity
- * is validated, how a target is resolved, and how the end-of-task callback is
- * arranged.
+ * is validated, and how the end-of-task callback is arranged.
  */
-import { connectionFor } from '../../ssh/connection.js'
-import { requireHost } from '../../ssh/openssh.js'
-import { resolveHostOs } from '../../ssh/remote.js'
 import { deliverToSession, notifyPrompt, watchTask } from '../../tasks/notify.js'
 import { isValidTaskId } from '../../tasks/task.js'
 import { requireString } from '../support/definition.js'
+
+export { resolveTarget } from '../support/target.js'
 
 export const TASK_STATE_SCHEMA = {
   id: { type: 'string' },
@@ -44,18 +42,6 @@ export function requireTaskId(args, toolName) {
   }
   return id
 }
-
-/** Resolve host, connection and operating system in one step. */
-
-export async function resolveTarget(getConfig, askpass, detector, args, toolName) {
-  const { config } = getConfig()
-  const configured = requireHost(config, requireString(args, 'host', toolName))
-  const connection = await connectionFor(configured, askpass)
-  const host = await resolveHostOs(config, configured, connection, detector)
-  return { config, host, connection }
-}
-
-/** `ssh_task_start`: launch a command that keeps running after the call returns. */
 
 /**
  * Arrange the "tell me when it ends" follow-up.

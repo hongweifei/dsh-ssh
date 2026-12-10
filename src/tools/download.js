@@ -17,6 +17,7 @@ import {
   tarStreamCommand,
 } from '../ssh/transfer.js'
 import { HOST_SCHEMA, asRecord, requireString, textBlock, transferOutputSchema } from './support/definition.js'
+import { resolveTarget } from './support/target.js'
 
 /** One command that reports whether a remote path is a directory. */
 function kindProbeCommand(host, remotePath) {
@@ -94,18 +95,15 @@ function sshDownloadTool(getConfig, askpass, live, detector, sessions, tarDetect
     },
     isConcurrencySafe: () => true,
     async execute(args, exec) {
-      const { config } = getConfig()
       const input = asRecord(args, 'ssh_download', ['host', 'remotePath', 'localPath', 'mode', 'timeoutMs'])
-      const configured = requireHost(config, requireString(input, 'host', 'ssh_download'))
       const remotePath = requireString(input, 'remotePath', 'ssh_download')
       const localPath = resolveLocal(requireString(input, 'localPath', 'ssh_download'))
       const requestedMode = input.mode === undefined ? undefined : requireString(input, 'mode', 'ssh_download')
-      const timeoutMs = positiveInt(input.timeoutMs, configured.commandTimeoutMs)
       if (requestedMode !== undefined && !['auto', 'tar', 'scp'].includes(requestedMode)) {
         throw new Error(`ssh_download: "mode" must be auto, tar or scp; got "${requestedMode}"`)
       }
-      const connection = await connectionFor(configured, askpass)
-      const host = await resolveHostOs(config, configured, connection, detector)
+      const { config, configured, connection, host } = await resolveTarget(getConfig, askpass, detector, input, 'ssh_download')
+      const timeoutMs = positiveInt(input.timeoutMs, configured.commandTimeoutMs)
 
       const isDirectory = await probeIsDirectory({
         config, host, connection, sessions, remotePath, timeoutMs, signal: exec?.signal,

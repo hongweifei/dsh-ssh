@@ -20,6 +20,7 @@ import {
   tarExtractCommand,
 } from '../ssh/transfer.js'
 import { HOST_SCHEMA, asRecord, requireString, textBlock, transferOutputSchema } from './support/definition.js'
+import { resolveTarget } from './support/target.js'
 
 function sshUploadTool(getConfig, askpass, live, detector, sessions, tarDetector) {
   return {
@@ -107,14 +108,11 @@ function sshUploadTool(getConfig, askpass, live, detector, sessions, tarDetector
     },
     isConcurrencySafe: () => true,
     async execute(args, exec) {
-      const { config } = getConfig()
       const input = asRecord(args, 'ssh_upload', ['host', 'localPath', 'remotePath', 'chmod', 'mode', 'timeoutMs'])
-      const configured = requireHost(config, requireString(input, 'host', 'ssh_upload'))
       const localPath = resolveLocal(requireString(input, 'localPath', 'ssh_upload'))
       const remotePath = requireString(input, 'remotePath', 'ssh_upload')
       const chmod = input.chmod === undefined ? '' : requireString(input, 'chmod', 'ssh_upload')
       const requestedMode = input.mode === undefined ? undefined : requireString(input, 'mode', 'ssh_upload')
-      const timeoutMs = positiveInt(input.timeoutMs, configured.commandTimeoutMs)
       if (chmod !== '' && !/^[0-7]{3,4}$/.test(chmod)) {
         throw new Error(`ssh_upload: "chmod" must be octal permission bits such as "644"; got "${chmod}"`)
       }
@@ -134,8 +132,10 @@ function sshUploadTool(getConfig, askpass, live, detector, sessions, tarDetector
         )
       }
 
-      const connection = await connectionFor(configured, askpass)
-      const host = await resolveHostOs(config, configured, connection, detector)
+      // The local path is checked before any connection is opened, so a typo fails
+      // without touching the network.
+      const { config, configured, connection, host } = await resolveTarget(getConfig, askpass, detector, input, 'ssh_upload')
+      const timeoutMs = positiveInt(input.timeoutMs, configured.commandTimeoutMs)
 
       if (isDirectory) {
         return uploadDirectory({

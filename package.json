@@ -28,7 +28,7 @@
     "dsh-ssh-mcp.cmd",
     "client.js",
     "src/**/*.js",
-    "src/gui/app.py",
+    "src/gui/*.py",
     "config.example.json",
     "cordis.patch.yml",
     "locale/*.json",

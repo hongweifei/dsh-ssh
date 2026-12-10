@@ -407,8 +407,8 @@ node cli.js gui --detach   # 返回一个退出码，窗口在后台打开
 
 插件依赖 DSH 的 Loader 提供配置和工具上下文，离开 DSH 就用不了。`mcp.js` 把同一套 SSH
 能力按 **MCP stdio** 暴露出来：任何支持 MCP 的客户端都能调用 `ssh_hosts` / `ssh_exec` /
-`ssh_upload` / `ssh_download`。它和插件共用 `src/session.js`、`src/encoding.js`、
-`src/tools/*`，所以常驻会话、GBK 自动解码、超时重置、`fresh` 一次性连接的行为完全一致。
+`ssh_upload` / `ssh_download`。它和插件共用 `src/ssh/session.js`、`src/base/encoding.js`、
+`src/tools/`，所以常驻会话、GBK 自动解码、超时重置、`fresh` 一次性连接的行为完全一致。
 
 ### 绿色目录：配置和程序放在一起
 
@@ -711,45 +711,64 @@ tar 路径保留权限位、空目录、符号链接和含空格/中文的名字
 
 ```
 dsh-ssh/
-├── index.js              # Host 入口：name / inject / Config / apply（只做装配）
-├── cli.js                # 命令行入口：主机管理 / test / exec / gui / mcp
+├── index.js              # Host 入口：只做装配
+├── cli.js                # 命令行入口
 ├── mcp.js                # 独立 MCP 服务端入口（stdio JSON-RPC）
-├── client.js             # Client 产物：打包好的单文件，由 build-client.mjs 生成
-├── build-client.mjs      # 客户端构建脚本（esbuild，把 src/client/ 打成 client.js）
+├── client.js             # Client 产物：由 build-client.mjs 生成，随源码提交
+├── build-client.mjs      # 客户端构建（esbuild 的 JavaScript 接口）
 ├── src/
-│   ├── config.js         # 行配置 -> 规范化后的 hosts + 警告
-│   ├── settings.js       # Config schema（设置面板表单的来源）
-│   ├── encoding.js       # UTF-8/GBK 自动解码（整段 + 实时增量）
-│   ├── process.js        # OpenSSH 子进程：有界输出、超时、取消、进程组回收
-│   ├── session.js        # 每台主机的常驻登录 shell（免重复认证、保留 cd/env）
-│   ├── connection.js     # 凭据解析 + SSH_ASKPASS helper
-│   ├── openssh.js        # ssh/scp 参数构造、主机查找
-│   ├── live.js           # 内存态实时活动日志（有界环形缓冲 + 订阅）
-│   ├── route.js          # 同源 SSE 端点 /plugins/dsh-ssh/live
-│   ├── cli/              # 命令行：解析参数、增删改查、交互提问
-│   │   ├── main.js       # 子命令实现
-│   │   └── prompt.js     # 行输入 / 隐藏口令输入（TTY 与管道两种模式）
-│   ├── gui/
-│   │   └── app.py        # tkinter 配置窗口（读写同一份 config.json）
-│   ├── mcp/              # MCP 适配层：复用上面的工具，只换协议与配置来源
-│   │   ├── config.js     # JSON 配置读取（--config / DSH_SSH_CONFIG / 程序同目录 config.json）
-│   │   ├── store.js      # 读写与修改主机条目（原子写、字段顺序、保留未知键）
-│   │   ├── core.js       # 传输无关的 JSON-RPC 状态机（会话、取消、initialize）
-│   │   ├── stdio.js      # stdio 传输：stdin/stdout 换行分帧
-│   │   ├── http.js       # Streamable HTTP：POST/GET/DELETE、会话、令牌、CORS
-│   │   ├── service.js    # 后台服务启停、serve.json 记录、存活探测
-│   │   ├── tools.js      # 插件工具对象 -> MCP tools/list + content
-│   │   └── server.js     # 入口：装配服务并选择传输
-│   ├── tools/            # 每个面向模型的工具一个文件
+│   ├── base/             # 与远端无关的基础件
+│   │   ├── process.js    #   子进程：有界输出、超时、取消、进程组回收
+│   │   ├── encoding.js   #   UTF-8/GBK 自动解码（整段 + 实时增量）
+│   │   └── retry.js      #   连接重试与失败诊断
+│   ├── ssh/              # 与远端打交道
+│   │   ├── openssh.js    #   ssh/scp 参数构造、主机查找
+│   │   ├── connection.js #   凭据解析 + SSH_ASKPASS helper
+│   │   ├── remote-run.js #   一次性远程命令
+│   │   ├── session.js    #   每台主机的常驻登录 shell
+│   │   ├── sudo.js       #   提权（口令走 ssh 的标准输入）
+│   │   ├── wait.js       #   条件等待
+│   │   ├── transfer.js   #   tar 流、scp 回退、目录判定
+│   │   ├── detect.js     #   远端操作系统探测
+│   │   └── remote.js     #   OS 相关的命令拼装
+│   ├── config/           # 配置
+│   │   ├── file.js       #   行配置 -> 规范化后的 hosts + 警告
+│   │   └── settings.js   #   Config schema（设置面板表单的来源）
+│   ├── tasks/            # 后台任务
+│   │   ├── task.js       #   远端任务目录的启动、查看、停止、删除
+│   │   ├── watch.js      #   周期性检查与待报结果
+│   │   └── notify.js     #   结束回调：提示词、投递、忙闲判定
+│   ├── panel/            # 侧栏终端的服务端
+│   │   ├── live.js       #   有界活动日志
+│   │   └── route.js      #   同源 SSE 端点
+│   ├── tools/            # 面向模型的工具
+│   │   ├── index.js      #   装配：一处列出九个工具，两个入口共用
 │   │   ├── hosts.js  exec.js  upload.js  download.js
-│   │   └── shared.js     # 参数校验与渲染小工具
-│   └── client/           # 客户端源码（打进 client.js）
-│       ├── entry.js      # 装配：注册设置页与侧边栏面板
-│       ├── settings.js   # 设置页：主机卡片、动态字段、就地校验
-│       ├── terminal.js   # 侧边栏终端：时间/主机/内容三列
-│       ├── shared.js     # 共用控件：分段控件、输入框、按钮、标签
-│       ├── css.js        # 样式（只用 --dsw-alias-* 主题 token）
-│       └── jsx.js        # 轻量 JSX 运行时（宿主只提供 react）
+│   │   ├── task/         #   start / status / log / stop / remove 与共享支撑
+│   │   └── support/      #   参数校验、输出 schema、待报结果的附加
+│   ├── mcp/              # MCP 适配层：复用同一批工具，只换协议与配置来源
+│   │   └── config.js store.js core.js stdio.js http.js service.js tools.js server.js
+│   ├── cli/              # 命令行
+│   │   ├── main.js       #   命令表与分派
+│   │   ├── args.js  help.js
+│   │   ├── hosts.js      #   主机编辑、连接探测
+│   │   ├── serve.js      #   后台服务与客户端注册
+│   │   ├── gui.js        #   窗口启动（含 --detach）
+│   │   └── prompt.js     #   行输入 / 隐藏口令输入
+│   ├── client/           # 客户端源码（打进 client.js）
+│   │   ├── entry.js      #   装配：注册设置页与侧边栏面板
+│   │   ├── panel/        #   rows.js（纯行模型）与 page.js（React 页面）
+│   │   ├── settings/     #   设置页
+│   │   └── shared.js  css.js  jsx.js
+│   └── gui/              # tkinter 配置窗口
+│       ├── app.py        #   窗口本体与入口
+│       ├── hostform.py   #   主机编辑表单
+│       ├── widgets.py    #   可滚动容器
+│       ├── dialogs.py    #   消息对话框
+│       ├── configfile.py #   读写 config.json
+│       ├── servicectl.py #   服务记录、存活与健康探测
+│       └── choices.py    #   固定词表与显示标签
+├── scripts/              # 校验：工具 schema、面板规则
 ├── cordis.patch.yml      # bundle 插入的插件行与默认配置
 ├── locale/{en,zh}.json   # 插件在插件管理页的标题/描述
 └── icon.svg
