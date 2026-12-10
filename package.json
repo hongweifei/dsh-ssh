@@ -22,10 +22,13 @@
     "mcp.js",
     "dsh-ssh",
     "dsh-ssh.cmd",
+    "dsh-ssh-gui.cmd",
+    "dsh-ssh-gui.vbs",
     "dsh-ssh-mcp",
     "dsh-ssh-mcp.cmd",
     "client.js",
     "src/**/*.js",
+    "src/gui/app.py",
     "config.example.json",
     "cordis.patch.yml",
     "locale/*.json",
@@ -48,6 +51,7 @@
   },
   "scripts": {
     "mcp": "node mcp.js",
+    "gui": "node cli.js gui",
     "build": "node build-client.mjs",
     "check:schema": "node scripts/check-schema.mjs"
   },

@@ -11,13 +11,13 @@
  *   test <name>                   open an SSH session and run one probe command
  *   exec <name> [--] <command>    run one command through the persistent shell
  *   mcp [--config <path>]         run the MCP stdio server
- *   gui                           open the tkinter configuration window
+ *   gui [--detach]                open the tkinter configuration window
  *
  * Every command accepts `--config <path>` (or `$DSH_SSH_CONFIG`) like the server.
  * Prompts only appear when a needed field was not given on the command line, so
  * the CLI stays usable from scripts.
  */
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createAskpass, connectionFor } from '../connection.js'
@@ -129,6 +129,7 @@ Usage: dsh-ssh <command> [options]
   test <name>                 Connect and run a probe command
   exec <name> -- <command>    Run one command in the persistent shell
   gui                         Open the tkinter configuration window
+  gui --detach                Open it and return at once, for a double-clicked launcher
   mcp                         Run the MCP stdio server here (foreground)
   serve <start|stop|status|logs>
                               Manage the background MCP HTTP service
@@ -319,12 +320,16 @@ export async function runCli(argv = process.argv.slice(2)) {
 
   if (command === 'gui') {
     const script = join(PROGRAM_DIR, 'src', 'gui', 'app.py')
+    // `--detach` releases the console instead of holding it for the window's
+    // lifetime, which is what a double-clicked launcher needs: the shortcut
+    // returns at once and no terminal stays open behind the window.
+    const detach = flags['--detach'] === 'true'
     const passthrough = []
     if (typeof flags['--config'] === 'string') passthrough.push('--config', flags['--config'])
     // Forward extra switches (e.g. --selftest) so the window can be smoke-tested
     // from a script without entering the event loop.
     for (const [key, value] of Object.entries(flags)) {
-      if (key === '--config' || key === '--help') continue
+      if (key === '--config' || key === '--help' || key === '--detach') continue
       passthrough.push(value === 'true' ? key : `${key}=${value}`)
     }
     // Windowed Python first: no console flash when started from Explorer. `py`
@@ -344,6 +349,23 @@ export async function runCli(argv = process.argv.slice(2)) {
     for (const candidate of candidates) {
       const probe = spawnSync(candidate.command, ['-c', 'import tkinter'], { stdio: 'ignore' })
       if (probe.error !== undefined || probe.status !== 0) continue
+      if (detach) {
+        // The child outlives this process, so stdio cannot be inherited from a
+        // console that is about to disappear.
+        const child = spawn(candidate.command, candidate.args, {
+          detached: true,
+          stdio: 'ignore',
+          windowsHide: false,
+        })
+        child.unref()
+        // A launch failure surfaces only as a spawn error; the probe above has
+        // already established that the interpreter runs, so report and continue.
+        if (child.pid === undefined) {
+          process.stderr.write(`无法启动 ${candidate.command}。\n`)
+          return 1
+        }
+        return 0
+      }
       const launched = spawnSync(candidate.command, candidate.args, { stdio: 'inherit' })
       if (launched.error !== undefined) continue
       return launched.status ?? 0
