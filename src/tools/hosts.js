@@ -1,5 +1,5 @@
 /** `ssh_hosts`: the configured host inventory, secrets excluded. */
-import { textBlock } from './shared.js'
+import { textBlock } from './support/definition.js'
 /** Guidance shown when no host is configured; the caller may override it. */
 const PROFILE_HINTS = [
   'No SSH hosts are configured for this profile.',

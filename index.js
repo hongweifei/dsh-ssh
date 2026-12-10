@@ -22,16 +22,16 @@
  *   src/route.js       same-origin SSE endpoint for the live panel
  *   src/tools/*.js     one file per model-facing tool
  */
-import { createAskpass } from './src/connection.js'
-import { readConfig } from './src/config.js'
-import { createOsDetector } from './src/detect.js'
-import { createLiveLog } from './src/live.js'
-import { liveRoute } from './src/route.js'
-import { createSessionManager } from './src/session.js'
-import { createTarDetector } from './src/transfer.js'
-import { createTaskWatcher } from './src/watch.js'
-import { withFindings } from './src/tools/findings.js'
-import { readTask } from './src/task.js'
+import { createAskpass } from './src/ssh/connection.js'
+import { readConfig } from './src/config/file.js'
+import { createOsDetector } from './src/ssh/detect.js'
+import { createLiveLog } from './src/panel/live.js'
+import { liveRoute } from './src/panel/route.js'
+import { createSessionManager } from './src/ssh/session.js'
+import { createTarDetector } from './src/ssh/transfer.js'
+import { createTaskWatcher } from './src/tasks/watch.js'
+import { withFindings } from './src/tools/support/findings.js'
+import { readTask } from './src/tasks/task.js'
 import { sshDownloadTool } from './src/tools/download.js'
 import { sshExecTool } from './src/tools/exec.js'
 import { sshHostsTool } from './src/tools/hosts.js'
@@ -43,7 +43,7 @@ import {
   sshTaskStatusTool,
   sshTaskStopTool,
 } from './src/tools/tasks.js'
-import { Config } from './src/settings.js'
+import { Config } from './src/config/settings.js'
 
 /** Cordis plugin name. */
 export const name = 'dsh-ssh'

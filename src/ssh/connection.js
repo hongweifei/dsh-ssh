@@ -12,7 +12,7 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expandHome } from './config.js'
+import { expandHome } from '../config/file.js'
 
 const ASKPASS_ENV = 'DSH_SSH_SECRET'
 /** Resolve the password / key passphrase from the environment or a file. */

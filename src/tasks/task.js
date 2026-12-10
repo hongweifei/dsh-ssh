@@ -14,8 +14,8 @@
  * - The exit code is recorded by the wrapper, not inferred, so a task that
  *   finishes between two status checks still reports its real code.
  */
-import { quoteRemote } from './transfer.js'
-import { runOneShot } from './remote-run.js'
+import { quoteRemote } from '../ssh/transfer.js'
+import { runOneShot } from '../ssh/remote-run.js'
 
 /** Marker prefix for the single status line; unique enough not to collide. */
 const MARK = '__DSH_TASK__'

@@ -2,7 +2,7 @@
  * OpenSSH argument construction: shared ssh/scp options, destinations, remote
  * path quoting and host lookup.
  */
-import { expandHome } from './config.js'
+import { expandHome } from '../config/file.js'
 
 /** Quote a string for the *remote* shell (used by ssh command lines). */
 function remoteShellQuote(value) {

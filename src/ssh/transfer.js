@@ -17,7 +17,7 @@
  * must behave the same way on every host.
  */
 import { spawn } from 'node:child_process'
-import { runClient } from './process.js'
+import { runClient } from '../base/process.js'
 import { commonArgs, destinationOf } from './openssh.js'
 import { runRemoteCommand } from './remote-run.js'
 

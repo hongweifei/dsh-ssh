@@ -8,7 +8,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { normalizeConfig } from '../config.js'
+import { normalizeConfig } from '../config/file.js'
 
 /** Canonical field order for one host entry. Unknown fields follow. */
 const HOST_FIELDS = [

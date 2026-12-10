@@ -18,7 +18,7 @@
 import { readFileSync, statSync } from 'node:fs'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { normalizeConfig } from '../config.js'
+import { normalizeConfig } from '../config/file.js'
 
 /** The folder this package lives in: config.json is looked up there. */
 export const PROGRAM_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')

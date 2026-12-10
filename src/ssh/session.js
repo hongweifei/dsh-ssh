@@ -27,10 +27,10 @@
  */
 import { randomBytes } from 'node:crypto'
 import { spawn } from 'node:child_process'
-import { decodeOutput } from './encoding.js'
+import { decodeOutput } from '../base/encoding.js'
 import { commonArgs, destinationOf } from './openssh.js'
-import { killChild } from './process.js'
-import { isTransientConnectionFailure } from './retry.js'
+import { killChild } from '../base/process.js'
+import { isTransientConnectionFailure } from '../base/retry.js'
 
 /** How long the remote shell may take to announce readiness. */
 const READY_TIMEOUT_MS = 25_000

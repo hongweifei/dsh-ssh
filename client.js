@@ -258,7 +258,7 @@ window.__ModuleLoader__.load({
     });
   }
 
-  // src/client/settings.js
+  // src/client/settings/settings.js
   var AUTH_OPTIONS = [
     { value: "agent", label: "\u81EA\u52A8", title: "\u4EA4\u7ED9 OpenSSH\uFF1Assh-agent\u3001~/.ssh/config \u4E0E\u9ED8\u8BA4\u5BC6\u94A5" },
     { value: "key", label: "\u79C1\u94A5", title: "\u4F7F\u7528\u6307\u5B9A\u7684\u79C1\u94A5\u6587\u4EF6" },
@@ -681,7 +681,7 @@ window.__ModuleLoader__.load({
     return stored;
   }
 
-  // src/client/terminal.js
+  // src/client/panel/terminal.js
   var MAX_ROWS = 800;
   var MAX_CHARS = 2e5;
   var MAX_LINE_CHARS = 2e3;

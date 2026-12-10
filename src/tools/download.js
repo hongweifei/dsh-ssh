@@ -2,21 +2,21 @@
 import { mkdirSync, readdirSync, statSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { dirname, join } from 'node:path'
-import { positiveInt, resolveLocal } from '../config.js'
-import { connectionFor } from '../connection.js'
-import { commonArgs, destinationOf, remotePathArgument, requireHost } from '../openssh.js'
-import { startActivity } from '../live.js'
-import { resolveHostOs } from '../remote.js'
-import { runClient } from '../process.js'
-import { withConnectionRetry } from '../retry.js'
-import { runRemoteCommand } from '../remote-run.js'
+import { positiveInt, resolveLocal } from '../config/file.js'
+import { connectionFor } from '../ssh/connection.js'
+import { commonArgs, destinationOf, remotePathArgument, requireHost } from '../ssh/openssh.js'
+import { startActivity } from '../panel/live.js'
+import { resolveHostOs } from '../ssh/remote.js'
+import { runClient } from '../base/process.js'
+import { withConnectionRetry } from '../base/retry.js'
+import { runRemoteCommand } from '../ssh/remote-run.js'
 import {
   chooseDirectoryTransport,
   detectTar,
   quoteRemote,
   tarStreamCommand,
-} from '../transfer.js'
-import { HOST_SCHEMA, asRecord, requireString, textBlock, transferOutputSchema } from './shared.js'
+} from '../ssh/transfer.js'
+import { HOST_SCHEMA, asRecord, requireString, textBlock, transferOutputSchema } from './support/definition.js'
 
 /** One command that reports whether a remote path is a directory. */
 function kindProbeCommand(host, remotePath) {

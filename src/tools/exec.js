@@ -1,15 +1,15 @@
 /** `ssh_exec`: one command on one configured host, bounded and cancellable. */
-import { positiveInt } from '../config.js'
-import { connectionFor } from '../connection.js'
-import { createLiveDecoder } from '../encoding.js'
-import { commonArgs, destinationOf, requireHost } from '../openssh.js'
-import { startActivity } from '../live.js'
-import { resolveHostOs } from '../remote.js'
-import { runClient } from '../process.js'
-import { diagnoseConnectionFailure, withConnectionRetry } from '../retry.js'
-import { diagnoseSudo, elevateCommand, redact, resolveSudoPassword } from '../sudo.js'
-import { DEFAULT_INTERVAL_SEC, MAX_WAIT_SEC, MIN_WAIT_SEC, waitForCondition } from '../wait.js'
-import { HOST_SCHEMA, asRecord, requireString, textBlock, textOf } from './shared.js'
+import { positiveInt } from '../config/file.js'
+import { connectionFor } from '../ssh/connection.js'
+import { createLiveDecoder } from '../base/encoding.js'
+import { commonArgs, destinationOf, requireHost } from '../ssh/openssh.js'
+import { startActivity } from '../panel/live.js'
+import { resolveHostOs } from '../ssh/remote.js'
+import { runClient } from '../base/process.js'
+import { diagnoseConnectionFailure, withConnectionRetry } from '../base/retry.js'
+import { diagnoseSudo, elevateCommand, redact, resolveSudoPassword } from '../ssh/sudo.js'
+import { DEFAULT_INTERVAL_SEC, MAX_WAIT_SEC, MIN_WAIT_SEC, waitForCondition } from '../ssh/wait.js'
+import { HOST_SCHEMA, asRecord, requireString, textBlock, textOf } from './support/definition.js'
 
 /** Human-readable note for a stream heading: `truncated, gbk`, `gbk`, or ''. */
 function streamLabel(truncated, encoding) {

@@ -13,8 +13,8 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
-const VIEW = await import(pathToFileURL(join(ROOT, 'src/client/terminal.js')).href)
-const LIVE = await import(pathToFileURL(join(ROOT, 'src/live.js')).href)
+const VIEW = await import(pathToFileURL(join(ROOT, 'src/client/panel/terminal.js')).href)
+const LIVE = await import(pathToFileURL(join(ROOT, 'src/panel/live.js')).href)
 
 const { rowsOf, alignRows, trimRows, splitLines, isNewer, highlightSegments } = VIEW
 const { createLiveLog, startActivity } = LIVE

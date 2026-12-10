@@ -7,12 +7,12 @@
  * a later session. State lives on the host (see `task.js`), so DSH may restart
  * between any two calls.
  */
-import { connectionFor } from '../connection.js'
-import { startActivity } from '../live.js'
-import { positiveInt } from '../config.js'
-import { requireHost } from '../openssh.js'
-import { resolveHostOs } from '../remote.js'
-import { deliverToSession, notifyPrompt, watchTask } from '../notify.js'
+import { connectionFor } from '../ssh/connection.js'
+import { startActivity } from '../panel/live.js'
+import { positiveInt } from '../config/file.js'
+import { requireHost } from '../ssh/openssh.js'
+import { resolveHostOs } from '../ssh/remote.js'
+import { deliverToSession, notifyPrompt, watchTask } from '../tasks/notify.js'
 import {
   isValidTaskId,
   listTasks,
@@ -21,8 +21,8 @@ import {
   removeTask,
   startTask,
   stopTask,
-} from '../task.js'
-import { HOST_SCHEMA, asRecord, requireString, textBlock, transferOutputSchema } from './shared.js'
+} from '../tasks/task.js'
+import { HOST_SCHEMA, asRecord, requireString, textBlock, transferOutputSchema } from './support/definition.js'
 
 /** Fields describing one task's state, shared by the tools that report it. */
 const TASK_STATE_SCHEMA = {

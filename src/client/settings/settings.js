@@ -6,7 +6,7 @@
  * chosen authentication method are shown, and every host keeps its own save
  * state so editing one host never rewrites the others.
  */
-import { Button, Caret, Group, Segmented, Tag, TextField } from './shared.js'
+import { Button, Caret, Group, Segmented, Tag, TextField } from '../shared.js'
 
 /** The authentication methods a host can use. */
 const AUTH_OPTIONS = [

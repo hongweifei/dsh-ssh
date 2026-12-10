@@ -10,9 +10,9 @@
  *   node cli.js serve --port 8765 --token s3cret # same, managed from the CLI
  */
 import { readFileSync, unlinkSync } from 'node:fs'
-import { createAskpass } from '../connection.js'
-import { createOsDetector } from '../detect.js'
-import { createSessionManager } from '../session.js'
+import { createAskpass } from '../ssh/connection.js'
+import { createOsDetector } from '../ssh/detect.js'
+import { createSessionManager } from '../ssh/session.js'
 import { createConfigSource, defaultConfigPath, resolveConfigPath } from './config.js'
 import { readPackage } from './core.js'
 import { serveHttp } from './http.js'

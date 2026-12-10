@@ -24,10 +24,10 @@ import {
   sshTaskStopTool,
 } from '../tools/tasks.js'
 import { sshUploadTool } from '../tools/upload.js'
-import { createTarDetector } from '../transfer.js'
-import { createTaskWatcher } from '../watch.js'
-import { withFindings } from '../tools/findings.js'
-import { readTask } from '../task.js'
+import { createTarDetector } from '../ssh/transfer.js'
+import { createTaskWatcher } from '../tasks/watch.js'
+import { withFindings } from '../tools/support/findings.js'
+import { readTask } from '../tasks/task.js'
 
 /**
  * Hints MCP clients use to decide whether a call needs confirmation. They are

@@ -7,7 +7,7 @@
  * same behaviour.
  */
 import { commonArgs, destinationOf } from './openssh.js'
-import { runClient } from './process.js'
+import { runClient } from '../base/process.js'
 
 /**
  * Run a command, preferring the persistent shell.

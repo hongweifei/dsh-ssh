@@ -12,7 +12,7 @@
  * understood by `cmd.exe`, where it is read as a file name, but the `||`
  * fallback still runs there, so the probe never fails on any of them.
  */
-import { runClient } from './process.js'
+import { runClient } from '../base/process.js'
 
 /** The probe: valid in `cmd.exe` and in POSIX shells, with different results. */
 export const DETECT_COMMAND = '(uname -s 2>/dev/null || echo NO_UNAME)'

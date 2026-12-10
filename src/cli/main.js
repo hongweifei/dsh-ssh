@@ -20,12 +20,12 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { createAskpass, connectionFor } from '../connection.js'
-import { createOsDetector } from '../detect.js'
-import { createSessionManager } from '../session.js'
-import { resolveHostOs } from '../remote.js'
-import { requireHost } from '../openssh.js'
-import { diagnoseConnectionFailure } from '../retry.js'
+import { createAskpass, connectionFor } from '../ssh/connection.js'
+import { createOsDetector } from '../ssh/detect.js'
+import { createSessionManager } from '../ssh/session.js'
+import { resolveHostOs } from '../ssh/remote.js'
+import { requireHost } from '../ssh/openssh.js'
+import { diagnoseConnectionFailure } from '../base/retry.js'
 import { defaultConfigPath, resolveConfigPath } from '../mcp/config.js'
 import {
   describeHost,

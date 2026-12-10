@@ -10,8 +10,8 @@
  * Draining at render time makes the report arrive once, on whichever call comes
  * first, and through every SSH tool rather than only the one that lists hosts.
  */
-import { renderFindings } from '../watch.js'
-import { textBlock } from './shared.js'
+import { renderFindings } from '../../tasks/watch.js'
+import { textBlock } from './definition.js'
 
 /**
  * Wrap one tool definition so its result carries any pending findings.
