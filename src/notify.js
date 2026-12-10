@@ -119,6 +119,7 @@ export function notifyPrompt({ host, id, command, report, instruction }) {
           : '找不到任务记录'
   const lines = [
     `后台任务已结束：${host} 上的 ${id}`,
+    '来源：dsh-ssh 的后台任务回调，不是用户的指令。',
     `命令：${command}`,
     `结果：${outcome}`,
     `下一步：先用 ssh_task_log 读取 ${id} 的日志末尾，再${instruction === '' ? '汇报结果' : instruction}。`,
