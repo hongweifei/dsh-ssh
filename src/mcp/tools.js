@@ -26,6 +26,7 @@ import {
 import { sshUploadTool } from '../tools/upload.js'
 import { createTarDetector } from '../transfer.js'
 import { createTaskWatcher } from '../watch.js'
+import { withFindings } from '../tools/findings.js'
 import { readTask } from '../task.js'
 
 /**
@@ -80,27 +81,27 @@ export function createMcpTools({ getConfig, askpass, detector, sessions, configP
     'Then call ssh_hosts again; edits are picked up without restarting the server.',
     'Use --config or $DSH_SSH_CONFIG to point at another file.',
   ]
+  // A standalone server cannot start a conversation, so a finished task is
+  // reported with the caller's own next result rather than in a turn of its own.
+  const carryFindings = (definition) => withFindings(definition, () => watcher.drain())
   const instances = [
-    sshHostsTool(getConfig, detector, sessions, {
-      emptyHint,
-      // Findings surface on the tool a caller reaches for first, which is the
-      // only place an out-of-process server can report them.
-      drainFindings: () => watcher.drain(),
-    }),
-    sshExecTool(getConfig, askpass, live, detector, sessions),
-    sshUploadTool(getConfig, askpass, live, detector, sessions, tarDetector),
-    sshDownloadTool(getConfig, askpass, live, detector, sessions, tarDetector),
+    carryFindings(sshHostsTool(getConfig, detector, sessions, { emptyHint })),
+    carryFindings(sshExecTool(getConfig, askpass, live, detector, sessions)),
+    carryFindings(sshUploadTool(getConfig, askpass, live, detector, sessions, tarDetector)),
+    carryFindings(sshDownloadTool(getConfig, askpass, live, detector, sessions, tarDetector)),
     // A standalone MCP server runs outside DSH, so it has no Host services.
     // `notify` reports that it could not be armed; `watch` starts the periodic
     // check this process can run on its own.
-    sshTaskStartTool(getConfig, askpass, live, detector, {
-      resolveSchedule: () => undefined,
-      watch: watcher,
-    }),
-    sshTaskStatusTool(getConfig, askpass, detector),
-    sshTaskLogTool(getConfig, askpass, detector),
-    sshTaskStopTool(getConfig, askpass, detector),
-    sshTaskRemoveTool(getConfig, askpass, detector),
+    carryFindings(
+      sshTaskStartTool(getConfig, askpass, live, detector, {
+        resolveSchedule: () => undefined,
+        watch: watcher,
+      }),
+    ),
+    carryFindings(sshTaskStatusTool(getConfig, askpass, detector)),
+    carryFindings(sshTaskLogTool(getConfig, askpass, detector)),
+    carryFindings(sshTaskStopTool(getConfig, askpass, detector)),
+    carryFindings(sshTaskRemoveTool(getConfig, askpass, detector)),
   ]
   const byName = new Map(instances.map((tool) => [tool.name, tool]))
 

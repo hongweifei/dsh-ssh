@@ -228,6 +228,8 @@ export function sshTaskStartTool(getConfig, askpass, live, detector, options = {
               id,
               command,
               started,
+              isSessionRunning: options.isSessionRunning,
+              reportFinding: options.reportFinding,
               track: options.track,
             }),
           }
@@ -277,6 +279,8 @@ function armNotification({
   instruction,
   sessionId,
   schedule,
+  isSessionRunning,
+  reportFinding,
   intervalSec,
   config,
   host,
@@ -302,6 +306,17 @@ function armNotification({
     id,
     intervalSec,
     onSettled: (report) => {
+      // A Session in the middle of a turn cannot be interrupted, and a message
+      // queued for it would only arrive after the work in progress. While it runs,
+      // the settlement joins the findings reported with its next tool result; when
+      // it is idle, a message starts the turn that reports the task.
+      if (isSessionRunning?.(sessionId) === true) {
+        reportFinding?.(
+          { host: host.name, taskId: id, command, instruction },
+          report,
+        )
+        return
+      }
       const prompt = notifyPrompt({ host: host.name, id, command, report, instruction })
       void deliverToSession({
         schedule,

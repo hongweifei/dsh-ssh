@@ -108,6 +108,17 @@ export function createTaskWatcher({ readTask, now = () => Date.now() }) {
       return true
     },
 
+    /**
+     * Record a task the caller already knows finished.
+     *
+     * The `notify` path settles a task itself, so it reports the settlement here
+     * instead of starting a second poll loop over a task it has already observed.
+     */
+    report(entry, report) {
+      if (disposed) return
+      record({ host: entry.host, taskId: entry.taskId, command: entry.command, instruction: entry.instruction }, report)
+    },
+
     /** Findings recorded since the last drain, and forget them. */
     drain() {
       const found = pending.splice(0, pending.length)

@@ -30,6 +30,7 @@ import { liveRoute } from './src/route.js'
 import { createSessionManager } from './src/session.js'
 import { createTarDetector } from './src/transfer.js'
 import { createTaskWatcher } from './src/watch.js'
+import { withFindings } from './src/tools/findings.js'
 import { readTask } from './src/task.js'
 import { sshDownloadTool } from './src/tools/download.js'
 import { sshExecTool } from './src/tools/exec.js'
@@ -103,25 +104,41 @@ export function apply(ctx, raw) {
     for (const watcher of watchers) watcher.dispose()
     watchers.clear()
   })
+  // A session in the middle of a turn cannot be handed a message: a queued
+  // reminder waits until the turn ends, and by then the work has moved on. Ask
+  // the live Session instead, and let a running one learn about the task from its
+  // next tool result.
+  const isSessionRunning = (sessionId) => {
+    const live = ctx.get('sessions')?.get(sessionId)
+    if (live === undefined) return false
+    const boundary = ctx.get('agents')?.turnBoundaryOf(live)
+    if (boundary === undefined) return false
+    return boundary.openTurnStartSeq !== null
+  }
   ctx.effect(() => {
+    // Findings ride along with every SSH tool result, so a running turn reports a
+    // finished task on whatever it asks for next.
+    const register = (definition) => ctx.tools.register(withFindings(definition, () => taskWatcher.drain()))
     const disposers = [
-      ctx.tools.register(sshHostsTool(getConfig, detector, sessions)),
-      ctx.tools.register(sshExecTool(getConfig, askpass, live, detector, sessions)),
-      ctx.tools.register(sshUploadTool(getConfig, askpass, live, detector, sessions, tarDetector)),
-      ctx.tools.register(sshDownloadTool(getConfig, askpass, live, detector, sessions, tarDetector)),
-      ctx.tools.register(
+      register(sshHostsTool(getConfig, detector, sessions)),
+      register(sshExecTool(getConfig, askpass, live, detector, sessions)),
+      register(sshUploadTool(getConfig, askpass, live, detector, sessions, tarDetector)),
+      register(sshDownloadTool(getConfig, askpass, live, detector, sessions, tarDetector)),
+      register(
         sshTaskStartTool(getConfig, askpass, live, detector, {
           // Resolved per call: the service may activate after this registration,
           // and a value captured here would stay undefined for the whole run.
           resolveSchedule: () => ctx.get('schedule'),
           watch: taskWatcher,
+          isSessionRunning,
+          reportFinding: (entry, report) => taskWatcher.report(entry, report),
           track,
         }),
       ),
-      ctx.tools.register(sshTaskStatusTool(getConfig, askpass, detector)),
-      ctx.tools.register(sshTaskLogTool(getConfig, askpass, detector)),
-      ctx.tools.register(sshTaskStopTool(getConfig, askpass, detector)),
-      ctx.tools.register(sshTaskRemoveTool(getConfig, askpass, detector)),
+      register(sshTaskStatusTool(getConfig, askpass, detector)),
+      register(sshTaskLogTool(getConfig, askpass, detector)),
+      register(sshTaskStopTool(getConfig, askpass, detector)),
+      register(sshTaskRemoveTool(getConfig, askpass, detector)),
     ]
     return () => {
       for (const dispose of disposers) dispose()
