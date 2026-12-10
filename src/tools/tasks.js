@@ -28,8 +28,8 @@ import { HOST_SCHEMA, asRecord, requireString, textBlock, transferOutputSchema }
 const TASK_STATE_SCHEMA = {
   id: { type: 'string' },
   state: { type: 'string', enum: ['running', 'exited', 'vanished', 'missing'] },
-  exitCode: { type: ['integer', 'null'] },
-  pid: { type: ['integer', 'null'] },
+  exitCode: { oneOf: [{ type: 'integer' }, { type: 'null' }] },
+  pid: { oneOf: [{ type: 'integer' }, { type: 'null' }] },
 }
 
 /** Render one task state for a human. */
@@ -142,21 +142,26 @@ export function sshTaskStartTool(getConfig, askpass, live, detector, options = {
           started: { type: 'boolean' },
           command: { type: 'string' },
           detail: { type: 'string' },
+          // Both fields are always objects; `requested` says whether the caller
+          // asked for the behaviour, so a call without `notify` is still a plain
+          // value rather than a second shape.
           notify: {
-            type: ['object', 'null'],
+            type: 'object',
             additionalProperties: false,
-            required: ['instruction', 'armed', 'reason'],
+            required: ['requested', 'instruction', 'armed', 'reason'],
             properties: {
+              requested: { type: 'boolean' },
               instruction: { type: 'string' },
               armed: { type: 'boolean' },
               reason: { type: 'string' },
             },
           },
           watch: {
-            type: ['object', 'null'],
+            type: 'object',
             additionalProperties: false,
-            required: ['watching', 'reason'],
+            required: ['requested', 'watching', 'reason'],
             properties: {
+              requested: { type: 'boolean' },
               watching: { type: 'boolean' },
               reason: { type: 'string' },
             },
@@ -172,14 +177,14 @@ export function sshTaskStartTool(getConfig, askpass, live, detector, options = {
           `命令：${value.command}`,
           '用 ssh_task_status 查看进度，ssh_task_log 读取输出',
         ]
-        if (value.notify !== null) {
+        if (value.notify.requested) {
           lines.push(
             value.notify.armed
               ? `任务结束后会通知本会话：${value.notify.instruction}`
               : `已请求结束后通知，但未能建立回调：${value.notify.reason}`,
           )
         }
-        if (value.watch !== null) {
+        if (value.watch.requested) {
           lines.push(
             value.watch.watching
               ? '已在服务端开始周期性检查，任务结束后的结果会附在之后某次调用上'
@@ -207,33 +212,41 @@ export function sshTaskStartTool(getConfig, askpass, live, detector, options = {
 
       const instruction = typeof input.notify === 'string' ? input.notify.trim() : ''
       const notify = instruction === ''
-        ? null
-        : armNotification({
-            instruction,
-            sessionId: exec?.agent?.id,
-            // Resolved now rather than at registration: a tool registered before
-            // the service activates would otherwise never see it.
-            schedule: options.resolveSchedule?.(),
-            intervalSec: positiveInt(input.notifyIntervalSec, 5),
-            config,
-            host,
-            connection,
-            id,
-            command,
-            started,
-            track: options.track,
-          })
+        ? { requested: false, instruction: '', armed: false, reason: '' }
+        : {
+            requested: true,
+            ...armNotification({
+              instruction,
+              sessionId: exec?.agent?.id,
+              // Resolved now rather than at registration: a tool registered before
+              // the service activates would otherwise never see it.
+              schedule: options.resolveSchedule?.(),
+              intervalSec: positiveInt(input.notifyIntervalSec, 5),
+              config,
+              host,
+              connection,
+              id,
+              command,
+              started,
+              track: options.track,
+            }),
+          }
       // Periodic checking is the half an out-of-process server can do alone.
-      const watch = input.watch === true && started && options.watch !== undefined
-        ? options.watch.watch({
-            host: host.name,
-            taskId: id,
-            connection,
-            command,
-            instruction,
-            intervalSec: positiveInt(input.watchIntervalSec, 30),
-          })
-        : null
+      const watch = input.watch !== true
+        ? { requested: false, watching: false, reason: '' }
+        : {
+            requested: true,
+            ...(started && options.watch !== undefined
+              ? options.watch.watch({
+                  host: host.name,
+                  taskId: id,
+                  connection,
+                  command,
+                  instruction,
+                  intervalSec: positiveInt(input.watchIntervalSec, 30),
+                })
+              : { watching: false, reason: started ? 'this entry point has no periodic checker' : 'the task did not start' }),
+          }
       return {
         host: host.name,
         id,

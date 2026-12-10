@@ -48,7 +48,8 @@
   },
   "scripts": {
     "mcp": "node mcp.js",
-    "build": "node build-client.mjs"
+    "build": "node build-client.mjs",
+    "check:schema": "node scripts/check-schema.mjs"
   },
   "dependencies": {
     "@deepseek-ai/schemastery": "~3.18.5"

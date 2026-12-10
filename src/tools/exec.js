@@ -37,7 +37,7 @@ function renderExec(value) {
     lines.push(`--- diagnosis ---`)
     lines.push(value.diagnosis)
   }
-  if (value.wait !== undefined && value.wait !== null) {
+  if (value.wait.performed) {
     lines.push(`--- wait ---`)
     lines.push(value.wait.ok
       ? `条件在 ${value.wait.seconds} 秒内成立（${value.wait.durationMs}ms）：${value.wait.condition}`
@@ -185,11 +185,14 @@ function sshExecTool(getConfig, askpass, live, detector, sessions) {
           sessionError: { type: 'string' },
           diagnosis: { type: 'string' },
           elevated: { type: 'boolean' },
+          // The field is always present at the top level; a call that waited
+          // reports the outcome and a call that did not reports `performed: false`.
           wait: {
-            type: ['object', 'null'],
+            type: 'object',
             additionalProperties: false,
-            required: ['condition', 'seconds', 'ok', 'timedOut', 'exitCode', 'durationMs'],
+            required: ['performed', 'condition', 'seconds', 'ok', 'timedOut', 'exitCode', 'durationMs'],
             properties: {
+              performed: { type: 'boolean' },
               condition: { type: 'string' },
               seconds: { type: 'integer' },
               ok: { type: 'boolean' },
@@ -308,8 +311,9 @@ function sshExecTool(getConfig, askpass, live, detector, sessions) {
       const waitSec = waitFor === undefined ? 0 : positiveInt(input.waitSec, 60)
       const waitIntervalSec = waitFor === undefined ? DEFAULT_INTERVAL_SEC : positiveInt(input.waitIntervalSec, DEFAULT_INTERVAL_SEC)
       const wait = waitFor === undefined
-        ? null
+        ? { performed: false, condition: '', seconds: 0, ok: false, timedOut: false, exitCode: 0, durationMs: 0 }
         : {
+            performed: true,
             condition: waitFor,
             seconds: Math.min(MAX_WAIT_SEC, Math.max(MIN_WAIT_SEC, waitSec)),
             ...(await waitForCondition({

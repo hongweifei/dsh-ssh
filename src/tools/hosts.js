@@ -78,7 +78,7 @@ function sshHostsTool(getConfig, detector, sessions, options = {}) {
                 command: { type: 'string' },
                 instruction: { type: 'string' },
                 state: { type: 'string' },
-                exitCode: { type: ['integer', 'null'] },
+                exitCode: { oneOf: [{ type: 'integer' }, { type: 'null' }] },
               },
             },
           },
