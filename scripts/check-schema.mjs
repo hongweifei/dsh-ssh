@@ -117,11 +117,7 @@ async function buildDefinitions() {
   const { createTarDetector } = await import(pathToFileURL(join(ROOT, 'src/ssh/transfer.js')).href)
   const { createTaskWatcher } = await import(pathToFileURL(join(ROOT, 'src/tasks/watch.js')).href)
   const { readTask } = await import(pathToFileURL(join(ROOT, 'src/tasks/task.js')).href)
-  const { sshHostsTool } = await import(pathToFileURL(join(ROOT, 'src/tools/hosts.js')).href)
-  const { sshExecTool } = await import(pathToFileURL(join(ROOT, 'src/tools/exec.js')).href)
-  const { sshUploadTool } = await import(pathToFileURL(join(ROOT, 'src/tools/upload.js')).href)
-  const { sshDownloadTool } = await import(pathToFileURL(join(ROOT, 'src/tools/download.js')).href)
-  const tasks = await import(pathToFileURL(join(ROOT, 'src/tools/tasks.js')).href)
+  const { createSshTools } = await import(pathToFileURL(join(ROOT, 'src/tools/index.js')).href)
 
   const getConfig = () => readConfig(raw)
   const askpass = createAskpass(() => getConfig().config.askpassPath)
@@ -137,20 +133,17 @@ async function buildDefinitions() {
     },
   })
 
-  const definitions = [
-    sshHostsTool(getConfig, detector, sessions, { drainFindings: () => taskWatcher.drain() }),
-    sshExecTool(getConfig, askpass, undefined, detector, sessions),
-    sshUploadTool(getConfig, askpass, undefined, detector, sessions, tarDetector),
-    sshDownloadTool(getConfig, askpass, undefined, detector, sessions, tarDetector),
-    tasks.sshTaskStartTool(getConfig, askpass, undefined, detector, {
-      resolveSchedule: () => undefined,
-      watch: taskWatcher,
-    }),
-    tasks.sshTaskStatusTool(getConfig, askpass, detector),
-    tasks.sshTaskLogTool(getConfig, askpass, detector),
-    tasks.sshTaskStopTool(getConfig, askpass, detector),
-    tasks.sshTaskRemoveTool(getConfig, askpass, detector),
-  ]
+  // The same list both entry points publish, so a schema change cannot pass here
+  // and fail at load time.
+  const definitions = createSshTools({
+    getConfig,
+    askpass,
+    detector,
+    sessions,
+    tarDetector,
+    taskWatcher,
+    schedule: () => undefined,
+  })
   return { definitions, taskWatcher }
 }
 

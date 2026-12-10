@@ -1,10 +1,10 @@
 /**
  * The MCP tool surface.
  *
- * The DSH plugin and the MCP server expose the same four operations. Rather
- * than reimplement them, the MCP layer instantiates the plugin's own tool
- * objects and reuses their descriptions, JSON Schemas and renderers, so a fix or
- * a new option only has to land in one place.
+ * The DSH plugin and the MCP server expose the same tools. Rather than reimplement
+ * them, this layer asks the shared assembly point for the plugin's own tool
+ * objects and reuses their descriptions, JSON Schemas and renderers, so a fix or a
+ * new option only has to land in one place.
  *
  * Differences that stay in this adapter:
  * - DSH passes an `exec` context with an AbortSignal; MCP passes the signal for
@@ -13,17 +13,7 @@
  *   blocks as JSON-RPC `content`.
  * - Tool failures become `isError: true` results instead of thrown errors.
  */
-import { sshDownloadTool } from '../tools/download.js'
-import { sshExecTool } from '../tools/exec.js'
-import { sshHostsTool } from '../tools/hosts.js'
-import {
-  sshTaskLogTool,
-  sshTaskRemoveTool,
-  sshTaskStartTool,
-  sshTaskStatusTool,
-  sshTaskStopTool,
-} from '../tools/tasks.js'
-import { sshUploadTool } from '../tools/upload.js'
+import { createSshTools } from '../tools/index.js'
 import { createTarDetector } from '../ssh/transfer.js'
 import { createTaskWatcher } from '../tasks/watch.js'
 import { withFindings } from '../tools/support/findings.js'
@@ -84,25 +74,20 @@ export function createMcpTools({ getConfig, askpass, detector, sessions, configP
   // A standalone server cannot start a conversation, so a finished task is
   // reported with the caller's own next result rather than in a turn of its own.
   const carryFindings = (definition) => withFindings(definition, () => watcher.drain())
-  const instances = [
-    carryFindings(sshHostsTool(getConfig, detector, sessions, { emptyHint })),
-    carryFindings(sshExecTool(getConfig, askpass, live, detector, sessions)),
-    carryFindings(sshUploadTool(getConfig, askpass, live, detector, sessions, tarDetector)),
-    carryFindings(sshDownloadTool(getConfig, askpass, live, detector, sessions, tarDetector)),
-    // A standalone MCP server runs outside DSH, so it has no Host services.
-    // `notify` reports that it could not be armed; `watch` starts the periodic
-    // check this process can run on its own.
-    carryFindings(
-      sshTaskStartTool(getConfig, askpass, live, detector, {
-        resolveSchedule: () => undefined,
-        watch: watcher,
-      }),
-    ),
-    carryFindings(sshTaskStatusTool(getConfig, askpass, detector)),
-    carryFindings(sshTaskLogTool(getConfig, askpass, detector)),
-    carryFindings(sshTaskStopTool(getConfig, askpass, detector)),
-    carryFindings(sshTaskRemoveTool(getConfig, askpass, detector)),
-  ]
+  const instances = createSshTools({
+    getConfig,
+    askpass,
+    detector,
+    sessions,
+    live,
+    tarDetector,
+    taskWatcher: watcher,
+    emptyHint,
+    // A standalone MCP server runs outside DSH: no Host schedule service, no live
+    // Sessions to inspect. `notify` reports that it could not be armed, while
+    // `watch` starts the periodic check this process can run on its own.
+    schedule: () => undefined,
+  }).map(carryFindings)
   const byName = new Map(instances.map((tool) => [tool.name, tool]))
 
   return {

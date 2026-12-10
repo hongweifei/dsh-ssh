@@ -13,14 +13,12 @@
  *   the child process environment - never in argv, never in a tool result.
  *
  * Module layout
- *   src/config.js      raw config -> normalized hosts (+ warnings)
- *   src/process.js     OpenSSH client process plumbing: bounded, cancellable
- *   src/connection.js  credentials and the SSH_ASKPASS helper
- *   src/openssh.js     ssh/scp argument construction and host lookup
- *   src/settings.js    Config schema rendered by the Harness settings panel
- *   src/live.js        in-memory activity log feeding the live panel
- *   src/route.js       same-origin SSE endpoint for the live panel
- *   src/tools/*.js     one file per model-facing tool
+ *   src/base/          bounded processes, encoding, retry: no host knowledge
+ *   src/ssh/           OpenSSH arguments, connections, shells, transfers, sudo
+ *   src/config/        raw config -> normalized hosts, and the settings schema
+ *   src/tasks/         background tasks, their polling and their callback
+ *   src/panel/         activity log and the SSE endpoint behind the sidebar
+ *   src/tools/         one module per model-facing tool, plus the assembly point
  */
 import { createAskpass } from './src/ssh/connection.js'
 import { readConfig } from './src/config/file.js'
@@ -32,17 +30,7 @@ import { createTarDetector } from './src/ssh/transfer.js'
 import { createTaskWatcher } from './src/tasks/watch.js'
 import { withFindings } from './src/tools/support/findings.js'
 import { readTask } from './src/tasks/task.js'
-import { sshDownloadTool } from './src/tools/download.js'
-import { sshExecTool } from './src/tools/exec.js'
-import { sshHostsTool } from './src/tools/hosts.js'
-import { sshUploadTool } from './src/tools/upload.js'
-import {
-  sshTaskLogTool,
-  sshTaskRemoveTool,
-  sshTaskStartTool,
-  sshTaskStatusTool,
-  sshTaskStopTool,
-} from './src/tools/tasks.js'
+import { createSshTools } from './src/tools/index.js'
 import { Config } from './src/config/settings.js'
 
 /** Cordis plugin name. */
@@ -109,37 +97,31 @@ export function apply(ctx, raw) {
   // the live Session instead, and let a running one learn about the task from its
   // next tool result.
   const isSessionRunning = (sessionId) => {
-    const live = ctx.get('sessions')?.get(sessionId)
-    if (live === undefined) return false
-    const boundary = ctx.get('agents')?.turnBoundaryOf(live)
+    const session = ctx.get('sessions')?.get(sessionId)
+    if (session === undefined) return false
+    const boundary = ctx.get('agents')?.turnBoundaryOf(session)
     if (boundary === undefined) return false
     return boundary.openTurnStartSeq !== null
   }
   ctx.effect(() => {
     // Findings ride along with every SSH tool result, so a running turn reports a
     // finished task on whatever it asks for next.
-    const register = (definition) => ctx.tools.register(withFindings(definition, () => taskWatcher.drain()))
-    const disposers = [
-      register(sshHostsTool(getConfig, detector, sessions)),
-      register(sshExecTool(getConfig, askpass, live, detector, sessions)),
-      register(sshUploadTool(getConfig, askpass, live, detector, sessions, tarDetector)),
-      register(sshDownloadTool(getConfig, askpass, live, detector, sessions, tarDetector)),
-      register(
-        sshTaskStartTool(getConfig, askpass, live, detector, {
-          // Resolved per call: the service may activate after this registration,
-          // and a value captured here would stay undefined for the whole run.
-          resolveSchedule: () => ctx.get('schedule'),
-          watch: taskWatcher,
-          isSessionRunning,
-          reportFinding: (entry, report) => taskWatcher.report(entry, report),
-          track,
-        }),
-      ),
-      register(sshTaskStatusTool(getConfig, askpass, detector)),
-      register(sshTaskLogTool(getConfig, askpass, detector)),
-      register(sshTaskStopTool(getConfig, askpass, detector)),
-      register(sshTaskRemoveTool(getConfig, askpass, detector)),
-    ]
+    const definitions = createSshTools({
+      getConfig,
+      askpass,
+      detector,
+      sessions,
+      live,
+      tarDetector,
+      taskWatcher,
+      // Resolved per call: the service may activate after this registration, and a
+      // value captured here would stay undefined for the whole run.
+      schedule: () => ctx.get('schedule'),
+      isSessionRunning,
+      reportFinding: (entry, report) => taskWatcher.report(entry, report),
+      track,
+    }).map((definition) => withFindings(definition, () => taskWatcher.drain()))
+    const disposers = definitions.map((definition) => ctx.tools.register(definition))
     return () => {
       for (const dispose of disposers) dispose()
     }
