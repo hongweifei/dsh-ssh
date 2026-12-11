@@ -84,5 +84,3 @@ export function sshTaskStatusTool(getConfig, askpass, detector) {
     }),
   }
 }
-
-/** `ssh_task_log`: the tail of a task's output. */

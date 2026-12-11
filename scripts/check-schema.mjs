@@ -147,12 +147,24 @@ async function buildDefinitions() {
   return { definitions, taskWatcher }
 }
 
+/** Fields only a transfer has any business requiring. */
+const TRANSFER_FIELDS = ['localPath', 'remotePath', 'bytes', 'transport']
+
 const { definitions, taskWatcher } = await buildDefinitions()
 let failures = 0
 for (const definition of definitions) {
   const violations = []
   checkSchemaNode(definition.parameters, `${definition.name}.input`, violations)
   checkSchemaNode(definition.output.schema, `${definition.name}.output`, violations)
+  // A schema that demands fields the tool never returns describes a different
+  // tool, and the mismatch stays invisible until something validates the value.
+  if (!['ssh_upload', 'ssh_download'].includes(definition.name)) {
+    for (const field of TRANSFER_FIELDS) {
+      if (definition.output.schema.required?.includes(field) === true) {
+        violations.push(`schema.output.required names "${field}", which only a transfer returns`)
+      }
+    }
+  }
   if (violations.length === 0) {
     console.log(`ok   ${definition.name}`)
     continue

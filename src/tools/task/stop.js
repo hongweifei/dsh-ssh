@@ -1,11 +1,6 @@
 /** `ssh_task_stop`: stop a running task. */
 import { stopTask } from '../../tasks/task.js'
-import {
-  HOST_SCHEMA,
-  asRecord,
-  textBlock,
-  transferOutputSchema,
-} from '../support/definition.js'
+import { HOST_SCHEMA, asRecord, textBlock } from '../support/definition.js'
 import { requireTaskId, resolveTarget } from './support.js'
 
 export function sshTaskStopTool(getConfig, askpass, detector) {
@@ -25,7 +20,17 @@ export function sshTaskStopTool(getConfig, askpass, detector) {
       },
     },
     output: {
-      schema: transferOutputSchema({}),
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['host', 'id', 'stopped', 'detail'],
+        properties: {
+          host: { type: 'string' },
+          id: { type: 'string' },
+          stopped: { type: 'boolean' },
+          detail: { type: 'string' },
+        },
+      },
       render: (_args, value) =>
         textBlock(value.stopped ? `已停止任务 ${value.id}` : `任务 ${value.id} 没有在运行`),
     },
@@ -37,7 +42,7 @@ export function sshTaskStopTool(getConfig, askpass, detector) {
       const timeoutMs = config.commandTimeoutMs
       const result = await stopTask({ config, host, connection, id, timeoutMs })
       const stopped = /stopped/.test(String(result.stdout ?? ''))
-      return { host: host.name, id, stopped, text: '', detail: String(result.stderr ?? '').trim() }
+      return { host: host.name, id, stopped, detail: String(result.stderr ?? '').trim() }
     },
     presentCall: (args) => ({
       card: 'generic',
@@ -47,5 +52,3 @@ export function sshTaskStopTool(getConfig, askpass, detector) {
     }),
   }
 }
-
-/** `ssh_task_remove`: delete a task's recorded state and log. */

@@ -114,5 +114,3 @@ export function armNotification({
   track?.(watcher)
   return { instruction, armed: true, reason: '' }
 }
-
-/** `ssh_task_status`: one task's state, or every task on the host. */

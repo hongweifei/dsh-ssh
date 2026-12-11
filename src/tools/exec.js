@@ -43,6 +43,9 @@ function renderExec(value) {
     lines.push(value.wait.ok
       ? `条件在 ${value.wait.seconds} 秒内成立（${value.wait.durationMs}ms）：${value.wait.condition}`
       : `等待 ${value.wait.seconds} 秒后条件仍未成立：${value.wait.condition}`)
+    // A condition that the shell rejects never holds either, so its complaint is
+    // the difference between "not yet" and "written wrong".
+    if (value.wait.stderr !== '') lines.push(`条件判断报错：${value.wait.stderr.replace(/\n$/, '')}`)
   }
   if (value.stdout !== '') {
     const label = streamLabel(value.truncatedStdout, value.stdoutEncoding)
@@ -200,6 +203,10 @@ function sshExecTool(getConfig, askpass, live, detector, sessions) {
               timedOut: { type: 'boolean' },
               exitCode: { type: 'integer' },
               durationMs: { type: 'integer' },
+              // The probe's own streams, so a malformed condition can be told
+              // apart from a condition that simply never held.
+              stdout: { type: 'string' },
+              stderr: { type: 'string' },
             },
           },
         },

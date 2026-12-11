@@ -1,12 +1,7 @@
 /** `ssh_task_log`: the tail of one task's output. */
 import { positiveInt } from '../../config/file.js'
 import { readTaskLog } from '../../tasks/task.js'
-import {
-  HOST_SCHEMA,
-  asRecord,
-  textBlock,
-  transferOutputSchema,
-} from '../support/definition.js'
+import { HOST_SCHEMA, asRecord, textBlock } from '../support/definition.js'
 import { requireTaskId, resolveTarget } from './support.js'
 
 export function sshTaskLogTool(getConfig, askpass, detector) {
@@ -31,7 +26,18 @@ export function sshTaskLogTool(getConfig, askpass, detector) {
       },
     },
     output: {
-      schema: transferOutputSchema({}),
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['host', 'id', 'lines', 'text', 'detail'],
+        properties: {
+          host: { type: 'string' },
+          id: { type: 'string' },
+          lines: { type: 'integer' },
+          text: { type: 'string' },
+          detail: { type: 'string' },
+        },
+      },
       render: (_args, value) =>
         textBlock(
           value.text === ''
@@ -63,5 +69,3 @@ export function sshTaskLogTool(getConfig, askpass, detector) {
     }),
   }
 }
-
-/** `ssh_task_stop`: signal a running task. */
