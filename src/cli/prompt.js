@@ -3,7 +3,7 @@
  *
  * One readline interface is created for the whole process and questions are
  * answered from a line queue. That matters for piped input: `printf 'a\nb\n' |
- * node cli.js add` buffers every line, and a fresh interface per question would
+ * node src/entries/cli.js add` buffers every line, and a fresh interface per question would
  * drop the rest. It also keeps a TTY session predictable, because readline keeps
  * reading ahead while the previous answer is being handled.
  *

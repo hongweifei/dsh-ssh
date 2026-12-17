@@ -108,7 +108,7 @@ function checkSchemaNode(node, path, violations) {
 
 /** Build the tool definitions the plugin registers, without a Cordis context. */
 async function buildDefinitions() {
-  const configPath = process.argv[2] ?? join(ROOT, 'config.example.json')
+  const configPath = process.argv[2] ?? join(ROOT, 'config', 'config.example.json')
   const raw = JSON.parse(readFileSync(configPath, 'utf8'))
   const { readConfig } = await import(pathToFileURL(join(ROOT, 'src/config/file.js')).href)
   const { createAskpass } = await import(pathToFileURL(join(ROOT, 'src/ssh/connection.js')).href)

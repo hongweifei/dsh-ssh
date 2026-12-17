@@ -1,0 +1,6 @@
+#!/bin/sh
+# Portable launcher for Linux / macOS: no PATH setup, no install.
+#   { "command": "/path/to/dsh-ssh/bin/dsh-ssh-mcp" }
+# The config lives at config/config.json under the program folder.
+# Extra args are passed through.
+exec node "$(dirname "$0")/../src/entries/mcp.js" "$@"

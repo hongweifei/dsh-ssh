@@ -6,38 +6,29 @@
   "type": "module",
   "license": "MIT",
   "bin": {
-    "dsh-ssh": "./cli.js",
-    "dsh-ssh-mcp": "./mcp.js"
+    "dsh-ssh": "./src/entries/cli.js",
+    "dsh-ssh-mcp": "./src/entries/mcp.js"
   },
   "exports": {
-    ".": "./index.js",
-    "./mcp": "./mcp.js",
+    ".": "./src/entries/host.js",
+    "./mcp": "./src/entries/mcp.js",
     "./locale/*.json": "./locale/*.json",
-    "./icon": "./icon.svg",
-    "./client": "./client.js"
+    "./icon": "./assets/icon.svg",
+    "./client": "./dist/client.js"
   },
   "files": [
-    "index.js",
-    "cli.js",
-    "mcp.js",
-    "dsh-ssh",
-    "dsh-ssh.cmd",
-    "dsh-ssh-gui.cmd",
-    "dsh-ssh-gui.vbs",
-    "dsh-ssh-mcp",
-    "dsh-ssh-mcp.cmd",
-    "client.js",
-    "src/**/*.js",
-    "src/gui/*.py",
-    "config.example.json",
-    "cordis.patch.yml",
-    "locale/*.json",
-    "icon.svg",
+    "src",
+    "bin",
+    "dist",
+    "locale",
+    "assets",
+    "config/config.example.json",
+    "config/cordis.patch.yml",
     "README.md"
   ],
   "dsh": {
     "bundle": {
-      "patch": "./cordis.patch.yml"
+      "patch": "./config/cordis.patch.yml"
     },
     "client": {
       "platform": "web",
@@ -50,9 +41,9 @@
     }
   },
   "scripts": {
-    "mcp": "node mcp.js",
-    "gui": "node cli.js gui",
-    "build": "node build-client.mjs",
+    "mcp": "node src/entries/mcp.js",
+    "gui": "node src/entries/cli.js gui",
+    "build": "node scripts/build-client.mjs",
     "check:schema": "node scripts/check-schema.mjs",
     "check:terminal": "node scripts/check-terminal.mjs",
     "check:gui": "python scripts/check-gui.py"

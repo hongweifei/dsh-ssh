@@ -38,7 +38,7 @@ Service options (serve start)
   --session-idle-ms <n>
 
 Global options
-  --config <path>   config.json to use (default: next to mcp.js)
+  --config <path>   config.json to use (default: config/config.json in the program folder)
   --encoding auto|utf8|gbk
 `
 

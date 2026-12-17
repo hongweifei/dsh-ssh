@@ -8,7 +8,7 @@
  *   the start time and the token source. It is written by the detached server
  *   itself once it is listening, and removed on a clean shutdown.
  * - `serve.log` collects stdout/stderr of the detached process, so a failure to
- *   start is diagnosable (`cli.js serve status` shows the tail).
+ *   start is diagnosable (`dsh-ssh serve status` shows the tail).
  *
  * The token is never stored in `serve.json`: the record keeps only the *name* of
  * the environment variable, and the CLI reads the value from the environment.
@@ -121,7 +121,7 @@ export function startService({
   rmSync(paths.record, { force: true })
   mkdirSync(paths.dir, { recursive: true })
 
-  const args = [join(PROGRAM_DIR, 'mcp.js'), '--http', '--host', host, '--port', String(port)]
+  const args = [join(PROGRAM_DIR, 'src', 'entries', 'mcp.js'), '--http', '--host', host, '--port', String(port)]
   if (path !== undefined) args.push('--path', path)
   if (sessionIdleMs !== undefined) args.push('--session-idle-ms', String(sessionIdleMs))
   args.push('--config', configPath, '--record', paths.record)

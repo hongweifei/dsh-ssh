@@ -5,7 +5,7 @@
 给 Claude Desktop、Cursor 等任何支持 MCP 的客户端使用。
 
 - **两种用法**：DSH 插件（Host 工具 + 侧边栏终端 + 设置页）与独立的 MCP stdio 服务端
-  （`mcp.js`），共用同一套会话、编码和工具实现；MCP 目录可以整体拷贝，配置与程序放在一起。
+  （`src/entries/mcp.js`），共用同一套会话、编码和工具实现；MCP 目录可以整体拷贝，配置与程序放在一起。
 - **零依赖**：不装任何 npm 包，只用 Node 内置模块 + 系统自带的 OpenSSH 客户端
   （`ssh` / `scp`）。Linux、macOS、Windows 10+ 都能跑。
 - **白名单**：只有 `config.hosts` 里声明过的别名能连，别的目的地一律拒绝。
@@ -285,29 +285,29 @@ Windows 中文主机的 `cmd.exe` 把 `dir`、`type` 这类输出按 **GBK（代
 
 ## 命令行：`dsh-ssh`
 
-`cli.js` 管理同一份 `config.json`，不打开窗口、不需要 DSH：
+`src/entries/cli.js` 管理同一份 `config/config.json`，不打开窗口、不需要 DSH：
 
 ```bash
-node cli.js list                     # 列出主机（口令脱敏）
-node cli.js add --name prod --host example.com --user deploy --os linux --auth key
-node cli.js add --name win  --host 10.0.0.9 --user administrator --os windows \
+node src/entries/cli.js list                     # 列出主机（口令脱敏）
+node src/entries/cli.js add --name prod --host example.com --user deploy --os linux --auth key
+node src/entries/cli.js add --name win  --host 10.0.0.9 --user administrator --os windows \
                --auth password --password-env WIN_PASS
-node cli.js edit prod --port 2222 --description "线上机"
-node cli.js show  prod               # 单台主机的 JSON，password 显示为 ***
-node cli.js remove prod --yes
-node cli.js test  prod               # 真连一次，跑 ver / uname -a
-node cli.js exec  prod -- 'df -h'    # 在常驻会话里跑一条命令
-node cli.js path                     # 打印当前使用的 config.json
-node cli.js gui                      # 打开下面的 tkinter 窗口
-node cli.js mcp                      # 前台跑 MCP stdio 服务端
-node cli.js serve start              # 后台跑 MCP HTTP 服务（见下）
-node cli.js client add cursor        # 把 HTTP 端点写进客户端配置
+node src/entries/cli.js edit prod --port 2222 --description "线上机"
+node src/entries/cli.js show  prod               # 单台主机的 JSON，password 显示为 ***
+node src/entries/cli.js remove prod --yes
+node src/entries/cli.js test  prod               # 真连一次，跑 ver / uname -a
+node src/entries/cli.js exec  prod -- 'df -h'    # 在常驻会话里跑一条命令
+node src/entries/cli.js path                     # 打印当前使用的 config.json
+node src/entries/cli.js gui                      # 打开下面的 tkinter 窗口
+node src/entries/cli.js mcp                      # 前台跑 MCP stdio 服务端
+node src/entries/cli.js serve start              # 后台跑 MCP HTTP 服务（见下）
+node src/entries/cli.js client add cursor        # 把 HTTP 端点写进客户端配置
 ```
 
-- **少了参数就提问**：`node cli.js add` 不给任何参数时逐项询问（别名、地址、端口、用户、
+- **少了参数就提问**：`node src/entries/cli.js add` 不给任何参数时逐项询问（别名、地址、端口、用户、
   系统、认证方式，必要时还有私钥路径或口令来源）。
 - **脚本里不会卡住**：stdin 不是终端时，缺少必填项会直接报错并提示该用哪个参数，不会写出
-  一台空主机；管道喂答案也支持（`printf 'a\nb\n...' | node cli.js add`）。
+  一台空主机；管道喂答案也支持（`printf 'a\nb\n...' | node src/entries/cli.js add`）。
 - 口令可以用 `--password`（明文入库）、`--password-env`、`--password-file` 三种给法；
   切换认证方式为 key 时会自动清掉遗留的 password 字段。
 - 写文件是原子的，字段顺序固定，表单之外的字段（如 `extraOptions`、未知顶层键）原样保留。
@@ -321,17 +321,17 @@ shell 也因此能跨调用复用。
 
 ```bash
 # 后台启动（脱离当前终端），默认 127.0.0.1:8765/mcp
-node cli.js serve start
-node cli.js serve start --port 8765 --token s3cret           # 需要 Authorization: Bearer s3cret
-node cli.js serve start --host 0.0.0.0 --token-env MY_TOKEN  # 令牌从环境变量读
+node src/entries/cli.js serve start
+node src/entries/cli.js serve start --port 8765 --token s3cret           # 需要 Authorization: Bearer s3cret
+node src/entries/cli.js serve start --host 0.0.0.0 --token-env MY_TOKEN  # 令牌从环境变量读
 
-node cli.js serve status        # 运行中? pid / 地址 / 会话数
-node cli.js serve logs --lines 40
-node cli.js serve stop
+node src/entries/cli.js serve status        # 运行中? pid / 地址 / 会话数
+node src/entries/cli.js serve logs --lines 40
+node src/entries/cli.js serve stop
 ```
 
 - 服务进程分离（detached），关掉终端不影响；记录写在配置旁的 `serve.json`，日志在
-  `serve.log`，两者都在 `config.json` 同级目录，仍是绿色目录。
+  `serve.log`，两者都写在配置文件所在的 `config/`，仍是绿色目录。
 - **令牌不落盘**：`--token` 只通过环境变量交给子进程，`serve.json` 只记变量名；
   客户端配置里用 `${DSH_SSH_HTTP_TOKEN}` 占位。
 - 端口被占用会**明确失败**（exit 1，日志写明 `EADDRINUSE`），不会假装启动成功。
@@ -353,11 +353,11 @@ HTTP 协议面（一个端点搞定全部）：
 ### 把端点写进客户端配置
 
 ```bash
-node cli.js client show cursor          # 只打印，不改文件
-node cli.js client add  cursor          # 写入 ~/.cursor/mcp.json
-node cli.js client add  claude-desktop  # 写入 Claude Desktop 配置
-node cli.js client add  claude-code     # 写入 ~/.claude.json
-node cli.js client add  file --file D:/path/mcp.json
+node src/entries/cli.js client show cursor          # 只打印，不改文件
+node src/entries/cli.js client add  cursor          # 写入 ~/.cursor/mcp.json
+node src/entries/cli.js client add  claude-desktop  # 写入 Claude Desktop 配置
+node src/entries/cli.js client add  claude-code     # 写入 ~/.claude.json
+node src/entries/cli.js client add  file --file D:/path/mcp.json
 ```
 
 只改 `mcpServers` 这一个键，其余内容原样保留，并在改动前留一份 `.bak`。要带认证就加
@@ -368,20 +368,20 @@ node cli.js client add  file --file D:/path/mcp.json
 不用起服务、不用开浏览器，一个本地窗口，**两个页签**：
 
 ```bash
-node cli.js gui          # 自动找一个带 tkinter 的 Python 启动
+node src/entries/cli.js gui          # 自动找一个带 tkinter 的 Python 启动
 python src/gui/app.py    # 或者直接跑脚本
 ```
 
-**双击即开**：Windows 上双击 `dsh-ssh-gui.vbs`，窗口打开后启动器立即退出，不残留控制台。
-`dsh-ssh-gui.cmd` 做同样的事，区别是双击时会有一次短暂的控制台闪现，适合排查启动问题。
+**双击即开**：Windows 上双击 `bin/dsh-ssh-gui.vbs`，窗口打开后启动器立即退出，不残留控制台。
+`bin/dsh-ssh-gui.cmd` 做同样的事，区别是双击时会有一次短暂的控制台闪现，适合排查启动问题。
 
 `--detach` 是这两者的底层机制：窗口交给独立进程，调用方立刻返回。
 
 ```bash
-node cli.js gui --detach   # 返回一个退出码，窗口在后台打开
+node src/entries/cli.js gui --detach   # 返回一个退出码，窗口在后台打开
 ```
 
-启动失败时（没有 Python、缺少 tkinter）`dsh-ssh-gui.vbs` 会留一个窗口显示原因，而不是悄无声息
+启动失败时（没有 Python、缺少 tkinter）`bin/dsh-ssh-gui.vbs` 会留一个窗口显示原因，而不是悄无声息
 地什么都不发生。
 
 **主机页**：左边是主机表（别名 / 地址 / 认证），右边是选中主机的表单，下面是全局设置。
@@ -389,7 +389,7 @@ node cli.js gui --detach   # 返回一个退出码，窗口在后台打开
 - 认证方式选「私钥」只显示私钥路径，选「密码」才显示口令块，避免无关字段干扰。
 - 口令来源三选一：直接填写（明文，输入框以 `*` 显示）、环境变量、密码文件。
 - 「新建 / 删除 / 复制」、`Ctrl+S` 保存；有未保存改动时状态行会标「● 未保存」。
-- 「测试连接」会先落盘再用 `cli.js test` 后台验证，结果以对话框和状态行显示，不阻塞界面。
+- 「测试连接」会先落盘再用 `src/entries/cli.js test` 后台验证，结果以对话框和状态行显示，不阻塞界面。
 - 只改它认识的字段，文件里其余内容（含未知键）原样写回；保存前检查别名非空、不重复、端口合法。
 
 **服务页**：管理上面那个 HTTP 服务，不用记命令。
@@ -398,14 +398,14 @@ node cli.js gui --detach   # 返回一个退出码，窗口在后台打开
 - 「启动服务 / 停止服务」；监听地址、端口、访问令牌都能在界面里填，启动失败会直接弹出服务日志。
 - 「复制 / 测试」端点；「写入客户端配置…」可选 Cursor / Claude Desktop / Claude Code / 任意文件，
   并预览将写入的 JSON。
-- 「记住令牌」默认**不勾选**：勾选才会把令牌明文存进 `config.json` 的 `httpServe`，否则只作用于本次运行。
+- 「记住令牌」默认**不勾选**：勾选才会把令牌明文存进 `config/config.json` 的 `httpServe`，否则只作用于本次运行。
 
 需要 Python 3.8+ 且带 tkinter（Windows 官方安装包默认自带）。没有 GUI 的环境继续用命令行，
 两者读写同一份文件。
 
 ## 作为 MCP 服务端（Claude Desktop / Cursor / 其他客户端）
 
-插件依赖 DSH 的 Loader 提供配置和工具上下文，离开 DSH 就用不了。`mcp.js` 把同一套 SSH
+插件依赖 DSH 的 Loader 提供配置和工具上下文，离开 DSH 就用不了。`src/entries/mcp.js` 把同一套 SSH
 能力按 **MCP stdio** 暴露出来：任何支持 MCP 的客户端都能调用 `ssh_hosts` / `ssh_exec` /
 `ssh_upload` / `ssh_download`。它和插件共用 `src/ssh/session.js`、`src/base/encoding.js`、
 `src/tools/`，所以常驻会话、GBK 自动解码、超时重置、`fresh` 一次性连接的行为完全一致。
@@ -413,34 +413,34 @@ node cli.js gui --detach   # 返回一个退出码，窗口在后台打开
 ### 绿色目录：配置和程序放在一起
 
 这个目录是可拷贝的：没有安装步骤、没有注册表、默认不往用户目录写配置。MCP 服务端默认读
-**和 `mcp.js` 同目录**的 `config.json`，所以把整个 `dsh-ssh/` 复制到任意位置、在里面放一份
-`config.json` 就能跑：
+**程序目录下 `config/config.json`**，所以把整个 `dsh-ssh/` 复制到任意位置、在 `config/`
+里放一份 `config.json` 就能跑：
 
 ```
 dsh-ssh/
-├── cli.js / dsh-ssh.cmd      # 命令行入口（Windows 用 .cmd，Linux/macOS 用 dsh-ssh）
-├── mcp.js                    # MCP 服务端
-├── dsh-ssh-mcp.cmd      # Windows 启动器（客户端把 command 指向它即可）
-├── dsh-ssh-mcp          # Linux / macOS 启动器
-├── config.json          # 你的配置（已 .gitignore，不会进仓库）
-├── config.example.json  # 模板，复制成 config.json 再改
+├── bin/
+│   ├── dsh-ssh / dsh-ssh.cmd         # 命令行启动器（Linux/macOS 与 Windows）
+│   └── dsh-ssh-mcp / dsh-ssh-mcp.cmd # MCP 启动器（客户端把 command 指向它）
+├── config/
+│   ├── config.json          # 你的配置（已 .gitignore，不会进仓库）
+│   └── config.example.json  # 模板，复制成 config.json 再改
 └── src/...
 ```
 
 ```bash
 # 在目录里直接跑
-node mcp.js
-node cli.js list
-.\dsh-ssh.cmd add --name prod --host example.com --user deploy
+node src/entries/mcp.js
+node src/entries/cli.js list
+.\bin\dsh-ssh.cmd add --name prod --host example.com --user deploy
 
 # 或者从任何地方指向这个目录
-node D:/Tools/dsh-ssh/mcp.js
+node D:/Tools/dsh-ssh/src/entries/mcp.js
 
 # Windows 上也可以用启动器，客户端把 command 设成它
-D:\Tools\dsh-ssh\dsh-ssh-mcp.cmd
+D:\Tools\dsh-ssh\bin\dsh-ssh-mcp.cmd
 ```
 
-配置解析顺序：`--config <path>` → `$DSH_SSH_CONFIG` → **`mcp.js` 同目录的 `config.json`**。
+配置解析顺序：`--config <path>` → `$DSH_SSH_CONFIG` → **程序目录下 `config/config.json`**。
 文件是 JSON，字段与插件的 `config` 相同；改文件后下一次调用自动生效（按 mtime 重读），
 不用重启 MCP 进程。整个 MCP 链路不依赖 `node_modules`，复制目录 + 一个 Node 就能运行。
 
@@ -490,7 +490,7 @@ Claude Desktop（`claude_desktop_config.json`）与 Cursor（`.cursor/mcp.json`�
 {
   "mcpServers": {
     "dsh-ssh": {
-      "command": "D:/Tools/dsh-ssh/dsh-ssh-mcp.cmd",
+      "command": "D:/Tools/dsh-ssh/bin/dsh-ssh-mcp.cmd",
       "args": [],
       "env": { "DSH_SSH_WIN_PASSWORD": "..." }
     }
@@ -498,13 +498,14 @@ Claude Desktop（`claude_desktop_config.json`）与 Cursor（`.cursor/mcp.json`�
 }
 ```
 
-`command` 也可以写成 `node`、`args` 写 `["D:/Tools/dsh-ssh/mcp.js"]`，效果一样；
-Windows 上把 node 写成绝对路径更稳（客户端不一定继承 PATH）。配置就在 `mcp.js` 旁边，
-所以不需要 `--config`；要共用别处的配置再加 `"--config", "D:/shared/ssh-config.json"`。
+`command` 也可以写成 `node`、`args` 写 `["D:/Tools/dsh-ssh/src/entries/mcp.js"]`，效果一样；
+Windows 上把 node 写成绝对路径更稳（客户端不一定继承 PATH）。默认配置在程序目录的
+`config/config.json`，所以不需要 `--config`；要共用别处的配置再加
+`"--config", "D:/shared/ssh-config.json"`。
 `env` 里放 `passwordEnv` 引用的变量。
 
 Windows 上把 `command` 换成 `node.exe` 的绝对路径更稳（客户端不一定继承 PATH）。
-`dsh-ssh-mcp` 进 PATH 后也可以把 `command` 直接写成它。
+`bin/dsh-ssh-mcp` 进 PATH 后也可以把 `command` 直接写成它。
 
 ### 协议行为
 
@@ -711,67 +712,76 @@ tar 路径保留权限位、空目录、符号链接和含空格/中文的名字
 
 ```
 dsh-ssh/
-├── index.js              # Host 入口：只做装配
-├── cli.js                # 命令行入口
-├── mcp.js                # 独立 MCP 服务端入口（stdio JSON-RPC）
-├── client.js             # Client 产物：由 build-client.mjs 生成，随源码提交
-├── build-client.mjs      # 客户端构建（esbuild 的 JavaScript 接口）
-├── src/
-│   ├── base/             # 与远端无关的基础件
-│   │   ├── process.js    #   子进程：有界输出、超时、取消、进程组回收
-│   │   ├── encoding.js   #   UTF-8/GBK 自动解码（整段 + 实时增量）
-│   │   └── retry.js      #   连接重试与失败诊断
-│   ├── ssh/              # 与远端打交道
-│   │   ├── openssh.js    #   ssh/scp 参数构造、主机查找
-│   │   ├── connection.js #   凭据解析 + SSH_ASKPASS helper
-│   │   ├── remote-run.js #   一次性远程命令
-│   │   ├── session.js    #   每台主机的常驻登录 shell
-│   │   ├── sudo.js       #   提权（口令走 ssh 的标准输入）
-│   │   ├── wait.js       #   条件等待
-│   │   ├── transfer.js   #   tar 流、scp 回退、目录判定
-│   │   ├── detect.js     #   远端操作系统探测
-│   │   └── remote.js     #   OS 相关的命令拼装
-│   ├── config/           # 配置
-│   │   ├── file.js       #   行配置 -> 规范化后的 hosts + 警告
-│   │   └── settings.js   #   Config schema（设置面板表单的来源）
-│   ├── tasks/            # 后台任务
-│   │   ├── task.js       #   远端任务目录的启动、查看、停止、删除
-│   │   ├── watch.js      #   周期性检查与待报结果
-│   │   └── notify.js     #   结束回调：提示词、投递、忙闲判定
-│   ├── panel/            # 侧栏终端的服务端
-│   │   ├── live.js       #   有界活动日志
-│   │   └── route.js      #   同源 SSE 端点
-│   ├── tools/            # 面向模型的工具
-│   │   ├── index.js      #   装配：一处列出九个工具，两个入口共用
-│   │   ├── hosts.js  exec.js  upload.js  download.js
-│   │   ├── task/         #   start / status / log / stop / remove 与共享支撑
-│   │   └── support/      #   参数校验、输出 schema、待报结果的附加
-│   ├── mcp/              # MCP 适配层：复用同一批工具，只换协议与配置来源
-│   │   └── config.js store.js core.js stdio.js http.js service.js tools.js server.js
-│   ├── cli/              # 命令行
-│   │   ├── main.js       #   命令表与分派
-│   │   ├── args.js  help.js
-│   │   ├── hosts.js      #   主机编辑、连接探测
-│   │   ├── serve.js      #   后台服务与客户端注册
-│   │   ├── gui.js        #   窗口启动（含 --detach）
-│   │   └── prompt.js     #   行输入 / 隐藏口令输入
-│   ├── client/           # 客户端源码（打进 client.js）
-│   │   ├── entry.js      #   装配：注册设置页与侧边栏面板
-│   │   ├── panel/        #   rows.js（纯行模型）与 page.js（React 页面）
-│   │   ├── settings/     #   设置页
-│   │   └── shared.js  css.js  jsx.js
-│   └── gui/              # tkinter 配置窗口
-│       ├── app.py        #   窗口本体与入口
-│       ├── hostform.py   #   主机编辑表单
-│       ├── widgets.py    #   可滚动容器
-│       ├── dialogs.py    #   消息对话框
-│       ├── configfile.py #   读写 config.json
-│       ├── servicectl.py #   服务记录、存活与健康探测
-│       └── choices.py    #   固定词表与显示标签
-├── scripts/              # 校验：工具 schema、面板规则、窗口
-├── cordis.patch.yml      # bundle 插入的插件行与默认配置
+├── package.json          # 包清单：入口、资源导出、构建与校验脚本
+├── README.md
+├── bin/                  # 可执行启动器（无需安装，PATH 可选）
+│   ├── dsh-ssh  dsh-ssh.cmd             # 命令行
+│   ├── dsh-ssh-mcp  dsh-ssh-mcp.cmd     # MCP 服务端
+│   └── dsh-ssh-gui.cmd  dsh-ssh-gui.vbs # 图形窗口
+├── config/
+│   ├── config.example.json  # 配置模板
+│   └── cordis.patch.yml     # bundle 插入的插件行与默认配置
+├── dist/
+│   └── client.js         # Client 产物：由 scripts/build-client.mjs 生成，随源码提交
 ├── locale/{en,zh}.json   # 插件在插件管理页的标题/描述
-└── icon.svg
+├── assets/icon.svg       # 插件图标
+├── scripts/              # 构建与校验：客户端、schema、面板规则、窗口
+└── src/
+    ├── entries/          # 三个可执行入口
+    │   ├── host.js       #   Host 插件入口：只做装配
+    │   ├── cli.js        #   命令行入口
+    │   └── mcp.js        #   独立 MCP 服务端入口（stdio JSON-RPC）
+    ├── base/             # 与远端无关的基础件
+    │   ├── process.js    #   子进程：有界输出、超时、取消、进程组回收
+    │   ├── encoding.js   #   UTF-8/GBK 自动解码（整段 + 实时增量）
+    │   └── retry.js      #   连接重试与失败诊断
+    ├── ssh/              # 与远端打交道
+    │   ├── openssh.js    #   ssh/scp 参数构造、主机查找
+    │   ├── connection.js #   凭据解析 + SSH_ASKPASS helper
+    │   ├── remote-run.js #   一次性远程命令
+    │   ├── session.js    #   每台主机的常驻登录 shell
+    │   ├── sudo.js       #   提权（口令走 ssh 的标准输入）
+    │   ├── wait.js       #   条件等待
+    │   ├── transfer.js   #   tar 流、scp 回退、目录判定
+    │   ├── detect.js     #   远端操作系统探测
+    │   └── remote.js     #   OS 相关的命令拼装
+    ├── config/           # 配置模型
+    │   ├── file.js       #   行配置 -> 规范化后的 hosts + 警告
+    │   └── settings.js   #   Config schema（设置面板表单的来源）
+    ├── tasks/            # 后台任务
+    │   ├── task.js       #   远端任务目录的启动、查看、停止、删除
+    │   ├── watch.js      #   周期性检查与待报结果
+    │   └── notify.js     #   结束回调：提示词、投递、忙闲判定
+    ├── panel/            # 侧栏终端的服务端
+    │   ├── live.js       #   有界活动日志
+    │   └── route.js      #   同源 SSE 端点
+    ├── tools/            # 面向模型的工具
+    │   ├── index.js      #   装配：一处列出九个工具，两个入口共用
+    │   ├── hosts.js  exec.js  upload.js  download.js
+    │   ├── task/         #   start / status / log / stop / remove 与共享支撑
+    │   └── support/      #   参数校验、输出 schema、待报结果的附加
+    ├── mcp/              # MCP 适配层：复用同一批工具，只换协议与配置来源
+    │   └── config.js store.js core.js stdio.js http.js service.js tools.js server.js
+    ├── cli/              # 命令行
+    │   ├── main.js       #   命令表与分派
+    │   ├── args.js  help.js
+    │   ├── hosts.js      #   主机编辑、连接探测
+    │   ├── serve.js      #   后台服务与客户端注册
+    │   ├── gui.js        #   窗口启动（含 --detach）
+    │   └── prompt.js     #   行输入 / 隐藏口令输入
+    ├── client/           # 客户端源码（打进 dist/client.js）
+    │   ├── entry.js      #   装配：注册设置页与侧边栏面板
+    │   ├── panel/        #   rows.js（纯行模型）与 page.js（React 页面）
+    │   ├── settings/     #   设置页
+    │   └── shared.js  css.js  jsx.js
+    └── gui/              # tkinter 配置窗口
+        ├── app.py        #   窗口本体与入口
+        ├── hostform.py   #   主机编辑表单
+        ├── widgets.py    #   可滚动容器
+        ├── dialogs.py    #   消息对话框
+        ├── configfile.py #   读写 config/config.json
+        ├── servicectl.py #   服务记录、存活与健康探测
+        └── choices.py    #   固定词表与显示标签
 ```
 
 依赖里只有 `@deepseek-ai/schemastery`（Config schema 用），Transport 仍是系统 OpenSSH。

@@ -19,11 +19,11 @@ PROGRAM_DIR = Path(__file__).resolve().parent.parent.parent
 # config file
 # --------------------------------------------------------------------------
 def default_config_path() -> Path:
-    """config.json beside mcp.js, overridable by $DSH_SSH_CONFIG."""
+    """`config/config.json` under the program folder, overridable by $DSH_SSH_CONFIG."""
     override = os.environ.get("DSH_SSH_CONFIG")
     if override:
         return Path(override).expanduser().resolve()
-    return PROGRAM_DIR / "config.json"
+    return PROGRAM_DIR / "config" / "config.json"
 
 
 def read_config(path: Path) -> dict:

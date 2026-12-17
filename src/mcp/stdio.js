@@ -75,7 +75,7 @@ export function serveStdio({ core, pkg, onShutdown, log = () => {} }) {
 }
 
 /**
- * Build a core plus a stdio server in one call, for `mcp.js`.
+ * Build a core plus a stdio server in one call, for the MCP entry.
  */
 export function runStdioServer({ tools, getConfig, pkg, onShutdown, log }) {
   const core = createProtocolCore({ tools, getConfig, pkg })

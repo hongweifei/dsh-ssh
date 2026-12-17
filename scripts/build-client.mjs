@@ -2,8 +2,8 @@
  * Build script for the client half of the plugin.
  *
  * The Harness loads client modules as single bundles through its own module
- * loader, so the client code is bundled into `client.js`. The sources stay in
- * `src/client/`, one file per page, and the bundle itself is committed so that
+ * loader, so the client code is bundled into `dist/client.js`. The sources stay
+ * in `src/client/`, one file per page, and the bundle itself is committed so that
  * installing the plugin needs no build step.
  *
  * `react` comes from the loader, as the Harness provides it; the JSX runtime is
@@ -13,17 +13,20 @@
  * the executable name differs per platform, and spawning a `.cmd` shim on Windows
  * fails without a shell.
  */
-import { readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 import { build } from 'esbuild'
 
 const here = dirname(fileURLToPath(import.meta.url))
-const entry = join(here, 'src', 'client', 'entry.js')
-const template = join(here, 'src', 'client', 'bundle-template.js')
-const bundle = join(here, 'client.js')
-const temporary = join(here, 'node_modules', '.dsh-ssh-client-bundle.js')
+const root = join(here, '..')
+const entry = join(root, 'src', 'client', 'entry.js')
+const template = join(root, 'src', 'client', 'bundle-template.js')
+const outDir = join(root, 'dist')
+const bundle = join(outDir, 'client.js')
+const temporary = join(root, 'node_modules', '.dsh-ssh-client-bundle.js')
 
+mkdirSync(outDir, { recursive: true })
 await build({
   entryPoints: [entry],
   outfile: temporary,

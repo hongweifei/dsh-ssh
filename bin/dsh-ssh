@@ -1,0 +1,7 @@
+#!/bin/sh
+# Portable launcher for Linux / macOS: no PATH setup, no install.
+#   ./bin/dsh-ssh list
+#   ./bin/dsh-ssh add --name prod --host example.com --user deploy
+#   ./bin/dsh-ssh gui
+# The config lives at config/config.json under the program folder.
+exec node "$(dirname "$0")/../src/entries/cli.js" "$@"

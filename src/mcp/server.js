@@ -5,9 +5,9 @@
  * the protocol transports live in their own files. `runMcpServer` keeps the
  * historical stdio behaviour and adds `--http` for the Streamable HTTP transport.
  *
- *   node mcp.js                                  # stdio
- *   node mcp.js --http --port 8765               # http://127.0.0.1:8765/mcp
- *   node cli.js serve --port 8765 --token s3cret # same, managed from the CLI
+ *   node src/entries/mcp.js                                  # stdio
+ *   node src/entries/mcp.js --http --port 8765               # http://127.0.0.1:8765/mcp
+ *   node src/entries/cli.js serve --port 8765 --token s3cret # same, managed from the CLI
  */
 import { readFileSync, unlinkSync } from 'node:fs'
 import { createAskpass } from '../ssh/connection.js'
@@ -133,8 +133,8 @@ export async function runMcpServer(args = process.argv.slice(2)) {
         'Without --http it speaks JSON-RPC on stdio, which is what MCP clients expect by default.',
         'With --http it serves the Streamable HTTP transport (POST/GET/DELETE on the path).',
         '',
-        'Config resolution: --config, $DSH_SSH_CONFIG, then config.json next to mcp.js (' + defaultConfigPath() + ').',
-        'The file is JSON: { "hosts": [...], "commandTimeoutMs": 60000, ... }; see config.example.json.',
+        'Config resolution: --config, $DSH_SSH_CONFIG, then config/config.json in the program folder (' + defaultConfigPath() + ').',
+        'The file is JSON: { "hosts": [...], "commandTimeoutMs": 60000, ... }; see config/config.example.json.',
         '',
       ].join('\n'),
     )

@@ -7,9 +7,9 @@
  * normalized by the same `normalizeConfig`, so both entry points behave
  * identically and there is no YAML parser to install.
  *
- * The default file sits next to the program (`<folder with mcp.js>/config.json`),
- * which keeps a copy of this folder self-contained: no install step, no registry,
- * no config under the user profile. `--config <path>` and `$DSH_SSH_CONFIG` still
+ * The default file sits in `config/config.json` under the program folder, which
+ * keeps a copy of this folder self-contained: no install step, no registry, no
+ * config under the user profile. `--config <path>` and `$DSH_SSH_CONFIG` still
  * win when a shared or out-of-tree file is wanted.
  *
  * The file is re-read when its mtime changes, so editing hosts does not require
@@ -25,7 +25,7 @@ export const PROGRAM_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..'
 
 /** Where the server looks when nothing else is configured. */
 export function defaultConfigPath() {
-  return join(PROGRAM_DIR, 'config.json')
+  return join(PROGRAM_DIR, 'config', 'config.json')
 }
 
 /**

@@ -2,7 +2,7 @@
  * The client entry of the plugin.
  *
  * The Harness loads a client module as a single bundle through its own module
- * loader, so this file is bundled into `client.js` by `build-client.mjs`. The
+ * loader, so this file is bundled into `dist/client.js` by `scripts/build-client.mjs`. The
  * pages themselves live in `src/client/`, one file per page, so the settings
  * form and the terminal view can be read and changed independently.
  *

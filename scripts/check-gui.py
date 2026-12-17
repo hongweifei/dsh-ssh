@@ -44,7 +44,7 @@ import app as app_module  # noqa: E402
 WORK = ROOT / ".scratch" / "check-gui"
 WORK.mkdir(parents=True, exist_ok=True)
 CONFIG = WORK / "config.json"
-shutil.copyfile(ROOT / "config.example.json", CONFIG)
+shutil.copyfile(ROOT / "config" / "config.example.json", CONFIG)
 dialogs.DIALOG_SINK = []
 sink = dialogs.DIALOG_SINK
 

@@ -3,7 +3,7 @@
  *
  * The Harness loads client modules as single bundles through its own module
  * loader, so the client code is bundled here. The sources live in
- * `src/client/`; `build-client.mjs` regenerates this file.
+ * `src/client/`; `scripts/build-client.mjs` regenerates this file.
  */
 window.__ModuleLoader__.load({
   id: 'dsh-ssh',

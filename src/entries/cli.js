@@ -8,7 +8,7 @@
  *   dsh-ssh gui      # tkinter window
  *   dsh-ssh mcp      # stdio MCP server for MCP clients
  */
-import { runCli } from './src/cli/main.js'
+import { runCli } from '../cli/main.js'
 
 runCli(process.argv.slice(2))
   .then((code) => {

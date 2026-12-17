@@ -20,18 +20,18 @@
  *   src/panel/         activity log and the SSE endpoint behind the sidebar
  *   src/tools/         one module per model-facing tool, plus the assembly point
  */
-import { createAskpass } from './src/ssh/connection.js'
-import { readConfig } from './src/config/file.js'
-import { createOsDetector } from './src/ssh/detect.js'
-import { createLiveLog } from './src/panel/live.js'
-import { liveRoute } from './src/panel/route.js'
-import { createSessionManager } from './src/ssh/session.js'
-import { createTarDetector } from './src/ssh/transfer.js'
-import { createTaskWatcher } from './src/tasks/watch.js'
-import { withFindings } from './src/tools/support/findings.js'
-import { readTask } from './src/tasks/task.js'
-import { createSshTools } from './src/tools/index.js'
-import { Config } from './src/config/settings.js'
+import { createAskpass } from '../ssh/connection.js'
+import { readConfig } from '../config/file.js'
+import { createOsDetector } from '../ssh/detect.js'
+import { createLiveLog } from '../panel/live.js'
+import { liveRoute } from '../panel/route.js'
+import { createSessionManager } from '../ssh/session.js'
+import { createTarDetector } from '../ssh/transfer.js'
+import { createTaskWatcher } from '../tasks/watch.js'
+import { withFindings } from '../tools/support/findings.js'
+import { readTask } from '../tasks/task.js'
+import { createSshTools } from '../tools/index.js'
+import { Config } from '../config/settings.js'
 
 /** Cordis plugin name. */
 export const name = 'dsh-ssh'

@@ -100,7 +100,7 @@ export function serveHttp({
   const sessions = new Map()
   const startedAt = Date.now()
   const stats = { requests: 0, toolCalls: 0, sessions: 0, errors: 0 }
-  /** Record file written on listen, so `cli.js serve status` can find us. */
+  /** Record file written on listen, so `dsh-ssh serve status` can find us. */
   let recordPath
   let record = undefined
 

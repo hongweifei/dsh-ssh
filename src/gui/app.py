@@ -9,7 +9,7 @@ Run it directly::
 
 or through the Node entry point, which finds a Python that has tkinter::
 
-    node cli.js gui
+    node src/entries/cli.js gui
 """
 from __future__ import annotations
 
@@ -38,6 +38,9 @@ from servicectl import (
 )
 from dialogs import show_error, show_info, ask_yes
 from hostform import HostForm
+
+# The CLI is the Node entry point the window starts for service and test actions.
+CLI_ENTRY = PROGRAM_DIR / "src" / "entries" / "cli.js"
 
 
 # --------------------------------------------------------------------------
@@ -425,7 +428,7 @@ class App(tk.Tk):
 
         def worker():
             node = shutil.which("node") or "node"
-            args = [node, str(PROGRAM_DIR / "cli.js"), "serve", "start",
+            args = [node, str(CLI_ENTRY), "serve", "start",
                     "--config", str(config_path), "--host", host, "--port", str(port)]
             env = dict(os.environ)
             if token:
@@ -456,7 +459,7 @@ class App(tk.Tk):
             node = shutil.which("node") or "node"
             try:
                 result = subprocess.run(
-                    [node, str(PROGRAM_DIR / "cli.js"), "serve", "stop", "--config", str(config_path)],
+                    [node, str(CLI_ENTRY), "serve", "stop", "--config", str(config_path)],
                     capture_output=True, text=True, encoding="utf-8", errors="replace",
                     cwd=str(PROGRAM_DIR), timeout=30,
                 )
@@ -544,7 +547,7 @@ class App(tk.Tk):
 
         def do_write():
             chosen = target.get()
-            args = [shutil.which("node") or "node", str(PROGRAM_DIR / "cli.js"), "client", "add", chosen,
+            args = [shutil.which("node") or "node", str(CLI_ENTRY), "client", "add", chosen,
                     "--url", url]
             if chosen == "file":
                 path = file_var.get().strip()
@@ -793,7 +796,7 @@ class App(tk.Tk):
             node = shutil.which("node") or "node"
             try:
                 result = subprocess.run(
-                    [node, str(PROGRAM_DIR / "cli.js"), "test", name, "--config", str(self.config_path)],
+                    [node, str(CLI_ENTRY), "test", name, "--config", str(self.config_path)],
                     capture_output=True, text=True, encoding="utf-8", errors="replace",
                     cwd=str(PROGRAM_DIR), timeout=120,
                 )
@@ -863,7 +866,7 @@ class App(tk.Tk):
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="dsh-ssh 主机配置（tkinter）")
-    parser.add_argument("--config", help="config.json 路径（默认与 mcp.js 同目录）")
+    parser.add_argument("--config", help="config.json 路径（默认 config/config.json）")
     parser.add_argument("--selftest", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     path = Path(args.config).expanduser().resolve() if args.config else default_config_path()

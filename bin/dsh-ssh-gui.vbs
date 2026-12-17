@@ -6,16 +6,17 @@
 ' a window that simply has not appeared yet.
 Option Explicit
 
-Dim fso, shell, here, target, code
+Dim fso, shell, here, root, target, code
 Set fso = CreateObject("Scripting.FileSystemObject")
 Set shell = CreateObject("WScript.Shell")
 
 here = fso.GetParentFolderName(WScript.ScriptFullName)
+root = fso.GetParentFolderName(here)
 
 ' The CLI resolves a tkinter-capable Python and launches the window detached.
 ' Quoting is doubled for the VBScript string literal, so the shell receives a
 ' single pair of quotes around the path.
-target = "node """ & here & "\cli.js"" gui --detach"
+target = "node """ & root & "\src\entries\cli.js"" gui --detach"
 
 ' 0 hides the console, True waits for the launcher itself to finish. The launcher
 ' returns as soon as the window process is handed off, not when it closes.
