@@ -13,6 +13,8 @@ from pathlib import Path
 
 from choices import HOST_FIELDS, TOP_FIELDS
 
+PROGRAM_DIR = Path(__file__).resolve().parent.parent.parent
+
 # --------------------------------------------------------------------------
 # config file
 # --------------------------------------------------------------------------
@@ -61,12 +63,11 @@ def clean_host(entry: dict) -> dict:
 
 
 def write_config(path: Path, data: dict) -> None:
-    """Write atomically, with a unique temp file and retries for Windows locks.
+    """Write atomically, with a per-write temp file and retries for Windows locks.
 
-    A fixed temp name (`config.json.tmp`) is unsafe: if a write is interrupted,
-    the leftover file makes every later save fail with WinError 5, and that is
-    exactly what happened. A per-write unique name cannot collide, and a brief
-    retry covers the case where an editor or antivirus holds the target open.
+    A temp file carries the process id and a timestamp so concurrent saves cannot
+    collide, and is removed on every exit path. A brief retry covers the case
+    where an editor or antivirus holds the target open while it is replaced.
     """
     payload = dict(data)
     hosts = payload.get("hosts")

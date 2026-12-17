@@ -87,8 +87,3 @@ def key_of(mapping: dict, label: str, allowed: list[str], fallback: str) -> str:
         if text == label:
             return key
     return label if label in allowed else fallback
-
-
-# --------------------------------------------------------------------------
-# HTTP service helpers
-# --------------------------------------------------------------------------

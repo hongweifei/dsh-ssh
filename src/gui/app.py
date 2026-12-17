@@ -27,7 +27,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from choices import ENCODING_CHOICES, SESSION_CHOICES
-from configfile import default_config_path, read_config, write_config
+from configfile import PROGRAM_DIR, default_config_path, read_config, write_config
 from servicectl import (
     TOKEN_ENV,
     service_paths,
@@ -38,8 +38,6 @@ from servicectl import (
 )
 from dialogs import show_error, show_info, ask_yes
 from hostform import HostForm
-
-PROGRAM_DIR = Path(__file__).resolve().parent.parent.parent
 
 
 # --------------------------------------------------------------------------

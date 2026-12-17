@@ -768,7 +768,7 @@ dsh-ssh/
 │       ├── configfile.py #   读写 config.json
 │       ├── servicectl.py #   服务记录、存活与健康探测
 │       └── choices.py    #   固定词表与显示标签
-├── scripts/              # 校验：工具 schema、面板规则
+├── scripts/              # 校验：工具 schema、面板规则、窗口
 ├── cordis.patch.yml      # bundle 插入的插件行与默认配置
 ├── locale/{en,zh}.json   # 插件在插件管理页的标题/描述
 └── icon.svg

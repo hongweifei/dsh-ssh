@@ -12,8 +12,6 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from dialogs import DIALOG_SINK
-
 # --------------------------------------------------------------------------
 # HTTP service helpers
 # --------------------------------------------------------------------------
@@ -97,11 +95,3 @@ def tail_text(path: Path, limit: int = 20000) -> str:
     except OSError:
         return ""
     return text[-limit:]
-
-
-# --------------------------------------------------------------------------
-# dialogs
-#
-# Every dialog goes through these three wrappers, so a scripted run can record
-# them instead of blocking on a modal window (see `DIALOG_SINK`).
-# --------------------------------------------------------------------------

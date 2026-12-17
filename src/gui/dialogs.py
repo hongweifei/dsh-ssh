@@ -35,8 +35,3 @@ def show_info(title: str, message: str, parent=None) -> None:
 
 def ask_yes(title: str, message: str, parent=None) -> bool:
     return _show("question", title, message, parent, default=True)
-
-
-# --------------------------------------------------------------------------
-# widget helpers
-# --------------------------------------------------------------------------
